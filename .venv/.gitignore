@@ -1,0 +1,29 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated RAG data
+chunks.json
+small-chunks.json
+data/processed/
+
+# Logs and local outputs
+*.log
+output/
+
+# Source PDFs, if private or too large
+data/raw/*.pdf

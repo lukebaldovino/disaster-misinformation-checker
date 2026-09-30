@@ -1,0 +1,139 @@
+"""Extract disaster-report PDFs and split them into retrieval-friendly chunks."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from pypdf import PdfReader
+
+
+@dataclass(frozen=True)
+class ReportChunk:
+    """A text chunk with enough provenance to cite its source during retrieval."""
+
+    text: str
+    source: str
+    page: int
+    chunk_index: int
+
+
+def _normalize_text(text: str) -> str:
+    text = text.replace("\u00ad", "")
+    text = re.sub(r"(?<!\n)-\n(?=\w)", "", text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _split_long_paragraph(paragraph: str, chunk_size: int) -> list[str]:
+    words = paragraph.split()
+    parts: list[str] = []
+    current = ""
+
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if current and len(candidate) > chunk_size:
+            parts.append(current)
+            current = word
+        else:
+            current = candidate
+
+    if current:
+        parts.append(current)
+    return parts
+
+
+def _paragraphs(text: str, chunk_size: int) -> list[str]:
+    paragraphs = re.split(r"\n\s*\n", text)
+    result: list[str] = []
+    for paragraph in paragraphs:
+        paragraph = " ".join(paragraph.split())
+        if not paragraph:
+            continue
+        result.extend(_split_long_paragraph(paragraph, chunk_size))
+    return result
+
+
+def _chunk_page(text: str, chunk_size: int, overlap: int) -> list[str]:
+    chunks: list[str] = []
+    current = ""
+
+    for paragraph in _paragraphs(text, chunk_size):
+        candidate = f"{current}\n\n{paragraph}".strip()
+        if current and len(candidate) > chunk_size:
+            chunks.append(current)
+            available_overlap = max(0, chunk_size - len(paragraph) - 2)
+            overlap_length = min(overlap, available_overlap)
+            overlap_text = current[-overlap_length:].lstrip() if overlap_length else ""
+            current = f"{overlap_text}\n\n{paragraph}".strip()
+        else:
+            current = candidate
+
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def extract_pdf_chunks(
+    pdf_path: str | Path,
+    *,
+    chunk_size: int = 1200,
+    overlap: int = 200,
+) -> list[ReportChunk]:
+    """Extract text from a PDF and return page-aware chunks for RAG.
+
+    ``chunk_size`` and ``overlap`` are measured in characters. Text is kept
+    within its source page so page numbers remain reliable for citations.
+    """
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be greater than zero")
+    if overlap < 0 or overlap >= chunk_size:
+        raise ValueError("overlap must be between zero and chunk_size - 1")
+
+    path = Path(pdf_path)
+    reader = PdfReader(str(path))
+    chunks: list[ReportChunk] = []
+
+    for page_number, page in enumerate(reader.pages, start=1):
+        text = _normalize_text(page.extract_text() or "")
+        for page_chunk in _chunk_page(text, chunk_size, overlap):
+            chunks.append(
+                ReportChunk(
+                    text=page_chunk,
+                    source=path.name,
+                    page=page_number,
+                    chunk_index=len(chunks),
+                )
+            )
+
+    return chunks
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pdf", type=Path, help="Path to the disaster report PDF")
+    parser.add_argument("-o", "--output", type=Path, help="Write chunks as JSON")
+    parser.add_argument("--chunk-size", type=int, default=1200)
+    parser.add_argument("--overlap", type=int, default=200)
+    args = parser.parse_args()
+
+    chunks = extract_pdf_chunks(
+        args.pdf,
+        chunk_size=args.chunk_size,
+        overlap=args.overlap,
+    )
+    payload = [asdict(chunk) for chunk in chunks]
+    rendered = json.dumps(payload, indent=2, ensure_ascii=True)
+
+    if args.output:
+        args.output.write_text(rendered + "\n", encoding="utf-8")
+    else:
+        print(rendered)
+
+
+if __name__ == "__main__":
+    main()

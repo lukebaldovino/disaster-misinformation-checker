@@ -1,0 +1,9 @@
+### Check a disaster-related claim
+POST http://127.0.0.1:8000/api/check
+Content-Type: application/json
+
+{
+  "claim": "There is currently a typhoon affecting the Philippines."
+}
+###
+GET http://127.0.0.1:8000/
