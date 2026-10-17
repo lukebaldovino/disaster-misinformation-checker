@@ -7,8 +7,16 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 from pypdf import PdfReader
+
+
+_ISSUED_DATE_PATTERN = re.compile(
+    r"Issued at .*?, (?P<date>\d{1,2} [A-Za-z]+ \d{4})",
+    re.IGNORECASE,
+)
+_URL_PATTERN = re.compile(r"https?://[^\s]+", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -19,6 +27,29 @@ class ReportChunk:
     source: str
     page: int
     chunk_index: int
+    title: str | None = None
+    date: str | None = None
+    url: str | None = None
+
+
+def _document_metadata(text: str, pdf_metadata: Any) -> dict[str, str | None]:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    title = " - ".join(lines[:2]) if len(lines) >= 2 else (lines[0] if lines else None)
+
+    issued_match = _ISSUED_DATE_PATTERN.search(text)
+    date = issued_match.group("date") if issued_match else None
+
+    url_match = _URL_PATTERN.search(text)
+    url = url_match.group(0).rstrip(".,);]") if url_match else None
+
+    if date is None and pdf_metadata is not None:
+        creation_date = pdf_metadata.get("/CreationDate")
+        if isinstance(creation_date, str):
+            metadata_date = re.match(r"D:(\d{4})(\d{2})(\d{2})", creation_date)
+            if metadata_date:
+                date = "-".join(metadata_date.groups())
+
+    return {"title": title, "date": date, "url": url}
 
 
 def _normalize_text(text: str) -> str:
@@ -81,8 +112,8 @@ def _chunk_page(text: str, chunk_size: int, overlap: int) -> list[str]:
 def extract_pdf_chunks(
     pdf_path: str | Path,
     *,
-    chunk_size: int = 1200,
-    overlap: int = 200,
+    chunk_size: int = 800,
+    overlap: int = 100,
 ) -> list[ReportChunk]:
     """Extract text from a PDF and return page-aware chunks for RAG.
 
@@ -97,6 +128,10 @@ def extract_pdf_chunks(
     path = Path(pdf_path)
     reader = PdfReader(str(path))
     chunks: list[ReportChunk] = []
+    document_text = _normalize_text(
+        "\n".join(page.extract_text() or "" for page in reader.pages[:1])
+    )
+    metadata = _document_metadata(document_text, reader.metadata)
 
     for page_number, page in enumerate(reader.pages, start=1):
         text = _normalize_text(page.extract_text() or "")
@@ -107,6 +142,9 @@ def extract_pdf_chunks(
                     source=path.name,
                     page=page_number,
                     chunk_index=len(chunks),
+                    title=metadata["title"],
+                    date=metadata["date"],
+                    url=metadata["url"],
                 )
             )
 

@@ -51,6 +51,15 @@ def build_vectors(
                     "source": chunk.source,
                     "page": chunk.page,
                     "chunk_index": chunk.chunk_index,
+                    **{
+                        key: value
+                        for key, value in {
+                            "title": chunk.title,
+                            "date": chunk.date,
+                            "url": chunk.url,
+                        }.items()
+                        if value is not None
+                    },
                 },
             }
         )
@@ -131,7 +140,7 @@ class PineconeRetriever:
         self,
         embedding: Sequence[float],
         *,
-        top_k: int = 5,
+        top_k: int = 3,
         filter: Mapping[str, Any] | None = None,
     ) -> Any:
         """Find the most similar stored chunks for an embedding."""
@@ -174,7 +183,7 @@ def search_similar_chunks(
     claim: str,
     *,
     retriever: PineconeRetriever | None = None,
-    top_k: int = 5,
+    top_k: int = 3,
     model_name: str = DEFAULT_MODEL_NAME,
     filter: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
