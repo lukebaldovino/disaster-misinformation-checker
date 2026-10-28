@@ -57,6 +57,7 @@ def build_vectors(
                             "title": chunk.title,
                             "date": chunk.date,
                             "url": chunk.url,
+                            "extraction_method": chunk.extraction_method,
                         }.items()
                         if value is not None
                     },

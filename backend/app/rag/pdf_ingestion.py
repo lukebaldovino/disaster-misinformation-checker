@@ -1,14 +1,18 @@
-"""Extract disaster-report PDFs and split them into retrieval-friendly chunks."""
+"""Extract disaster-report documents and split them into retrieval-friendly chunks."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+import pymupdf as fitz
+import pytesseract
+from PIL import Image
 from pypdf import PdfReader
 
 
@@ -17,6 +21,7 @@ _ISSUED_DATE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _URL_PATTERN = re.compile(r"https?://[^\s]+", re.IGNORECASE)
+_MIN_NATIVE_TEXT_LENGTH = 20
 
 
 @dataclass(frozen=True)
@@ -30,6 +35,11 @@ class ReportChunk:
     title: str | None = None
     date: str | None = None
     url: str | None = None
+    extraction_method: str = "text"
+
+
+class DocumentIngestionError(RuntimeError):
+    """Raised when a source cannot be converted into usable indexed text."""
 
 
 def _document_metadata(text: str, pdf_metadata: Any) -> dict[str, str | None]:
@@ -109,6 +119,50 @@ def _chunk_page(text: str, chunk_size: int, overlap: int) -> list[str]:
     return chunks
 
 
+def _ocr_image(image: Image.Image, source: Path, page: int) -> str:
+    try:
+        configured_tesseract = os.environ.get("TESSERACT_CMD")
+        if configured_tesseract:
+            pytesseract.pytesseract.tesseract_cmd = configured_tesseract
+        return _normalize_text(pytesseract.image_to_string(image))
+    except Exception as exc:
+        raise DocumentIngestionError(
+            f"OCR failed for {source.name}, page {page}: {exc}"
+        ) from exc
+
+
+def _chunks_from_pages(
+    pages: list[tuple[str, int, str]],
+    *,
+    source: Path,
+    metadata_source: Any,
+    chunk_size: int,
+    overlap: int,
+) -> list[ReportChunk]:
+    metadata_text = next((text for text, _, _ in pages if text), "")
+    metadata = _document_metadata(metadata_text, metadata_source)
+    chunks: list[ReportChunk] = []
+    for text, page_number, extraction_method in pages:
+        for page_chunk in _chunk_page(text, chunk_size, overlap):
+            chunks.append(
+                ReportChunk(
+                    text=page_chunk,
+                    source=source.name,
+                    page=page_number,
+                    chunk_index=len(chunks),
+                    title=metadata["title"],
+                    date=metadata["date"],
+                    url=metadata["url"],
+                    extraction_method=extraction_method,
+                )
+            )
+    if not chunks:
+        raise DocumentIngestionError(
+            f"No usable text was extracted from {source.name}"
+        )
+    return chunks
+
+
 def extract_pdf_chunks(
     pdf_path: str | Path,
     *,
@@ -127,28 +181,74 @@ def extract_pdf_chunks(
 
     path = Path(pdf_path)
     reader = PdfReader(str(path))
-    chunks: list[ReportChunk] = []
-    document_text = _normalize_text(
-        "\n".join(page.extract_text() or "" for page in reader.pages[:1])
+    pages: list[tuple[str, int, str]] = []
+    try:
+        document = fitz.open(path)
+        try:
+            for page_number, page in enumerate(reader.pages, start=1):
+                text = _normalize_text(page.extract_text() or "")
+                extraction_method = "text"
+                if len(text) < _MIN_NATIVE_TEXT_LENGTH:
+                    rendered = document[page_number - 1].get_pixmap(
+                        matrix=fitz.Matrix(2, 2),
+                        alpha=False,
+                    )
+                    image = Image.frombytes(
+                        "RGB",
+                        [rendered.width, rendered.height],
+                        rendered.samples,
+                    )
+                    text = _ocr_image(image, path, page_number)
+                    extraction_method = "ocr"
+                pages.append((text, page_number, extraction_method))
+        finally:
+            document.close()
+    except DocumentIngestionError:
+        raise
+    except Exception as exc:
+        raise DocumentIngestionError(
+            f"Could not read or OCR {path.name}: {exc}"
+        ) from exc
+
+    return _chunks_from_pages(
+        pages,
+        source=path,
+        metadata_source=reader.metadata,
+        chunk_size=chunk_size,
+        overlap=overlap,
     )
-    metadata = _document_metadata(document_text, reader.metadata)
 
-    for page_number, page in enumerate(reader.pages, start=1):
-        text = _normalize_text(page.extract_text() or "")
-        for page_chunk in _chunk_page(text, chunk_size, overlap):
-            chunks.append(
-                ReportChunk(
-                    text=page_chunk,
-                    source=path.name,
-                    page=page_number,
-                    chunk_index=len(chunks),
-                    title=metadata["title"],
-                    date=metadata["date"],
-                    url=metadata["url"],
-                )
-            )
 
-    return chunks
+def extract_image_chunks(
+    image_path: str | Path,
+    *,
+    chunk_size: int = 800,
+    overlap: int = 100,
+) -> list[ReportChunk]:
+    """OCR a standalone image and return page-compatible chunks."""
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be greater than zero")
+    if overlap < 0 or overlap >= chunk_size:
+        raise ValueError("overlap must be between zero and chunk_size - 1")
+
+    path = Path(image_path)
+    try:
+        with Image.open(path) as image:
+            text = _ocr_image(image.convert("RGB"), path, 1)
+    except DocumentIngestionError:
+        raise
+    except Exception as exc:
+        raise DocumentIngestionError(
+            f"Could not read image {path.name}: {exc}"
+        ) from exc
+
+    return _chunks_from_pages(
+        [(text, 1, "ocr")],
+        source=path,
+        metadata_source=None,
+        chunk_size=chunk_size,
+        overlap=overlap,
+    )
 
 
 def main() -> None:

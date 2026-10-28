@@ -6,10 +6,11 @@ import argparse
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from .pdf_ingestion import ReportChunk, extract_pdf_chunks
+from .pdf_ingestion import ReportChunk, extract_image_chunks, extract_pdf_chunks
 from .retrieval import index_chunks
 
 ChunkIndexer = Callable[[Sequence[ReportChunk]], int]
+SUPPORTED_SUFFIXES = {".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff"}
 
 
 def collect_pdf_chunks(
@@ -18,25 +19,42 @@ def collect_pdf_chunks(
     chunk_size: int = 1200,
     overlap: int = 200,
 ) -> tuple[list[ReportChunk], list[Path]]:
-    """Extract chunks from every PDF in ``data_dir`` in filename order."""
+    """Extract chunks from supported documents in ``data_dir`` in filename order."""
     directory = Path(data_dir)
-    if not directory.is_dir():
-        raise FileNotFoundError(f"PDF directory does not exist: {directory}")
+    if directory.is_file():
+        document_paths = [directory] if directory.suffix.lower() in SUPPORTED_SUFFIXES else []
+    elif directory.is_dir():
+        document_paths = sorted(
+            (
+                path
+                for path in directory.iterdir()
+                if path.is_file() and path.suffix.lower() in SUPPORTED_SUFFIXES
+            ),
+            key=lambda path: path.name.lower(),
+        )
+    else:
+        raise FileNotFoundError(f"Document path does not exist: {directory}")
 
-    pdf_paths = sorted(directory.glob("*.pdf"), key=lambda path: path.name.lower())
-    if not pdf_paths:
-        raise FileNotFoundError(f"No PDF files were found in {directory}")
+    if not document_paths:
+        raise FileNotFoundError(
+            f"No supported PDF or image document was found at {directory}"
+        )
 
     chunks: list[ReportChunk] = []
-    for pdf_path in pdf_paths:
+    for document_path in document_paths:
+        extractor = (
+            extract_pdf_chunks
+            if document_path.suffix.lower() == ".pdf"
+            else extract_image_chunks
+        )
         chunks.extend(
-            extract_pdf_chunks(
-                pdf_path,
+            extractor(
+                document_path,
                 chunk_size=chunk_size,
                 overlap=overlap,
             )
         )
-    return chunks, pdf_paths
+    return chunks, document_paths
 
 
 def index_pdf_directory(
@@ -46,14 +64,14 @@ def index_pdf_directory(
     overlap: int = 200,
     indexer: ChunkIndexer = index_chunks,
 ) -> tuple[int, list[Path]]:
-    """Extract and index all PDFs without deleting existing Pinecone records."""
-    chunks, pdf_paths = collect_pdf_chunks(
+    """Extract and index documents without deleting existing Pinecone records."""
+    chunks, document_paths = collect_pdf_chunks(
         data_dir,
         chunk_size=chunk_size,
         overlap=overlap,
     )
     indexed_count = indexer(chunks) if chunks else 0
-    return indexed_count, pdf_paths
+    return indexed_count, document_paths
 
 
 def main() -> None:
@@ -62,20 +80,20 @@ def main() -> None:
         "--data-dir",
         type=Path,
         default=Path("data") / "raw",
-        help="Directory containing PDF reports (default: data/raw)",
+        help="Directory or one PDF/image report (default: data/raw)",
     )
     parser.add_argument("--chunk-size", type=int, default=1200)
     parser.add_argument("--overlap", type=int, default=200)
     args = parser.parse_args()
 
-    indexed_count, pdf_paths = index_pdf_directory(
+    indexed_count, document_paths = index_pdf_directory(
         args.data_dir,
         chunk_size=args.chunk_size,
         overlap=args.overlap,
     )
-    print(f"Indexed {indexed_count} chunks from {len(pdf_paths)} PDFs.")
-    for pdf_path in pdf_paths:
-        print(f"- {pdf_path.name}")
+    print(f"Indexed {indexed_count} chunks from {len(document_paths)} documents.")
+    for document_path in document_paths:
+        print(f"- {document_path.name}")
 
 
 if __name__ == "__main__":
