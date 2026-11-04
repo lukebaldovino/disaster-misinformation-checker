@@ -1,5 +1,5 @@
 # Project Overview
-We are building a disaster information checker using RAG (Retrieval-Augmented Generation).
+We are building a disaster information checker named "Tama Raw" using RAG (Retrieval-Augmented Generation) to verify user-submitted claims against authoritative sources from Philippine government agencies.
 
 # Architecture Constraints
 - Frontend: TBA
