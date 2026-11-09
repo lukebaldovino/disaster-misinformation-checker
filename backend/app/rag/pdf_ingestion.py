@@ -36,6 +36,20 @@ class ReportChunk:
     date: str | None = None
     url: str | None = None
     extraction_method: str = "text"
+    document_id: str | None = None
+    agency: str | None = None
+    hazard_type: str | None = None
+    document_type: str | None = None
+    published_date: str | None = None
+    retrieved_at: str | None = None
+    content_hash: str | None = None
+    is_current: bool | None = None
+    volcano_name: str | None = None
+    alert_level: str | None = None
+    magnitude: str | None = None
+    earthquake_location: str | None = None
+    depth_km: float | None = None
+    advisory_status: str | None = None
 
 
 class DocumentIngestionError(RuntimeError):

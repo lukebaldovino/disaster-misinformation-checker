@@ -8,7 +8,7 @@ from backend.app.rag.retrieval import build_vectors
 class ProvenanceTests(unittest.TestCase):
     def test_extracts_document_provenance_from_pdf(self) -> None:
         chunks = extract_pdf_chunks(
-            Path("data/raw/TCB#9_maymay.pdf"),
+            Path("data/raw/PAGASA/TCB/TCB#9_maymay.pdf"),
             chunk_size=1200,
             overlap=200,
         )
@@ -22,7 +22,9 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(chunks[0].url, "https://bagong.pagasa.dost.gov.ph")
 
     def test_stores_provenance_in_vector_metadata(self) -> None:
-        chunks = extract_pdf_chunks(Path("data/raw/TCB#9_maymay.pdf"))
+        chunks = extract_pdf_chunks(
+            Path("data/raw/PAGASA/TCB/TCB#9_maymay.pdf")
+        )
         vector = build_vectors(chunks[:1], [[0.1] * 384])[0]
 
         self.assertEqual(vector["metadata"]["title"], chunks[0].title)

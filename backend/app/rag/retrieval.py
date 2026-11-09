@@ -24,6 +24,8 @@ DEFAULT_REGION = "us-east-1"
 
 def chunk_id(chunk: ReportChunk) -> str:
     """Return a stable Pinecone ID for a source chunk."""
+    if chunk.document_id and chunk.content_hash:
+        return f"{chunk.document_id}:{chunk.content_hash[:16]}:{chunk.chunk_index}"
     return f"{chunk.source}:{chunk.page}:{chunk.chunk_index}"
 
 
@@ -49,15 +51,29 @@ def build_vectors(
                 "metadata": {
                     "text": chunk.text,
                     "source": chunk.source,
-                    "page": chunk.page,
                     "chunk_index": chunk.chunk_index,
                     **{
                         key: value
                         for key, value in {
+                            "page": chunk.page,
                             "title": chunk.title,
                             "date": chunk.date,
                             "url": chunk.url,
                             "extraction_method": chunk.extraction_method,
+                            "document_id": chunk.document_id,
+                            "agency": chunk.agency,
+                            "hazard_type": chunk.hazard_type,
+                            "document_type": chunk.document_type,
+                            "published_date": chunk.published_date,
+                            "retrieved_at": chunk.retrieved_at,
+                            "content_hash": chunk.content_hash,
+                            "is_current": chunk.is_current,
+                            "volcano_name": chunk.volcano_name,
+                            "alert_level": chunk.alert_level,
+                            "magnitude": chunk.magnitude,
+                            "earthquake_location": chunk.earthquake_location,
+                            "depth_km": chunk.depth_km,
+                            "advisory_status": chunk.advisory_status,
                         }.items()
                         if value is not None
                     },

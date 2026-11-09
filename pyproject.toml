@@ -11,5 +11,9 @@ dependencies = [
     "pypdf>=6.19.0",
     "pytesseract>=0.3.13",
     "python-dotenv>=1.0.0",
+    "beautifulsoup4>=4.13.0",
+    "certifi>=2025.10.5",
+    "requests>=2.32.0",
     "sentence-transformers>=5.1.0",
+    "trafilatura>=2.0.0",
 ]

@@ -33,6 +33,40 @@ the source filename, page, and chunk number, so adding another document keeps
 chunks from earlier sources available. Running the command again refreshes records with
 matching IDs while leaving records from other sources untouched.
 
+## Add official HTML advisories
+
+Maintain manually approved official URLs in [`data/sources.json`](data/sources.json).
+The initial registry contains PHIVOLCS earthquake, volcano, and tsunami sources.
+Index them with:
+
+```powershell
+uv run python -m backend.app.rag.index_html
+```
+
+HTML ingestion checks `robots.txt`, uses a bounded request timeout, rejects
+non-HTML responses, removes navigation and unrelated page elements, and refuses
+pages where reliable advisory content cannot be identified. Use
+`--skip-robots` only for local testing. The extractor preserves headings, lists,
+dates, warning levels, locations, and units, then sends chunks through the same
+MiniLM embedding model and Pinecone `reports` namespace used by PDFs.
+
+HTTPS verification uses the bundled CA certificates by default. If your network
+uses a custom certificate authority, set `TAMARAW_CA_BUNDLE` to its PEM file.
+For local troubleshooting only, you can use `--insecure`; do not use that mode
+for normal ingestion because it disables protection against certificate
+spoofing:
+
+```powershell
+uv run python -m backend.app.rag.index_html --insecure
+```
+
+HTML versions are tracked in `data/document-registry.json` (created on first
+successful indexing). SHA-256 content hashes prevent re-indexing unchanged
+pages, while changed pages receive new deterministic vector IDs so historical
+advisories remain available. An advisory is marked current only when an explicit
+source status, update, or cancellation signal supports that conclusion; unknown
+status is not guessed.
+
 Set `PINECONE_API_KEY` in the environment before indexing. Use `uv run` (or
 `.venv\Scripts\python.exe` on Windows) so the project's dependencies,
 including `pypdf`, are available. The existing

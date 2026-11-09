@@ -1,0 +1,10 @@
+{
+  "agency": "PHIVOLCS",
+  "sources": [
+    {
+      "url": "https://earthquake.phivolcs.dost.gov.ph/",
+      "hazard_type": "earthquake",
+      "document_type": "advisory"
+    }
+  ]
+}
