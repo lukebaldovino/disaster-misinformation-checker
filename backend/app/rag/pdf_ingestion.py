@@ -15,6 +15,14 @@ import pytesseract
 from PIL import Image
 from pypdf import PdfReader
 
+from .text_preprocessing import (
+    PIPELINE_VERSION,
+    ExtractedPage,
+    SourceType,
+    clean_pdf_pages,
+    clean_ocr_text,
+    normalize_text,
+)
 
 _ISSUED_DATE_PATTERN = re.compile(
     r"Issued at .*?, (?P<date>\d{1,2} [A-Za-z]+ \d{4})",
@@ -50,6 +58,9 @@ class ReportChunk:
     earthquake_location: str | None = None
     depth_km: float | None = None
     advisory_status: str | None = None
+    source_id: str | None = None
+    pipeline_version: str = PIPELINE_VERSION
+    text_cleaned: bool = True
 
 
 class DocumentIngestionError(RuntimeError):
@@ -77,11 +88,8 @@ def _document_metadata(text: str, pdf_metadata: Any) -> dict[str, str | None]:
 
 
 def _normalize_text(text: str) -> str:
-    text = text.replace("\u00ad", "")
-    text = re.sub(r"(?<!\n)-\n(?=\w)", "", text)
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text.strip()
+    """Backward-compatible alias for the shared normalizer."""
+    return normalize_text(text)
 
 
 def _split_long_paragraph(paragraph: str, chunk_size: int) -> list[str]:
@@ -138,7 +146,7 @@ def _ocr_image(image: Image.Image, source: Path, page: int) -> str:
         configured_tesseract = os.environ.get("TESSERACT_CMD")
         if configured_tesseract:
             pytesseract.pytesseract.tesseract_cmd = configured_tesseract
-        return _normalize_text(pytesseract.image_to_string(image))
+        return clean_ocr_text(pytesseract.image_to_string(image))
     except Exception as exc:
         raise DocumentIngestionError(
             f"OCR failed for {source.name}, page {page}: {exc}"
@@ -168,6 +176,7 @@ def _chunks_from_pages(
                     date=metadata["date"],
                     url=metadata["url"],
                     extraction_method=extraction_method,
+                    source_id=source.name,
                 )
             )
     if not chunks:
@@ -200,7 +209,7 @@ def extract_pdf_chunks(
         document = fitz.open(path)
         try:
             for page_number, page in enumerate(reader.pages, start=1):
-                text = _normalize_text(page.extract_text() or "")
+                text = normalize_text(page.extract_text() or "")
                 extraction_method = "text"
                 if len(text) < _MIN_NATIVE_TEXT_LENGTH:
                     rendered = document[page_number - 1].get_pixmap(
@@ -224,8 +233,18 @@ def extract_pdf_chunks(
             f"Could not read or OCR {path.name}: {exc}"
         ) from exc
 
+    cleaned_texts = clean_pdf_pages(
+        [
+            ExtractedPage(
+                text=text,
+                page=page_number,
+                source_type=SourceType.OCR if extraction_method == "ocr" else SourceType.PDF,
+            )
+            for text, page_number, extraction_method in pages
+        ]
+    )
     return _chunks_from_pages(
-        pages,
+        list(zip(cleaned_texts, [page for _, page, _ in pages], [method for _, _, method in pages])),
         source=path,
         metadata_source=reader.metadata,
         chunk_size=chunk_size,
@@ -257,7 +276,7 @@ def extract_image_chunks(
         ) from exc
 
     return _chunks_from_pages(
-        [(text, 1, "ocr")],
+        [(clean_ocr_text(text), 1, "ocr")],
         source=path,
         metadata_source=None,
         chunk_size=chunk_size,

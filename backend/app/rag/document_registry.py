@@ -18,6 +18,8 @@ class DocumentRecord:
     published_date: str | None
     is_current: bool | None
     vector_ids: list[str]
+    pipeline_version: str | None = None
+    text_cleaned: bool | None = None
 
 
 class DocumentRegistry:
@@ -50,6 +52,8 @@ class DocumentRegistry:
             published_date=document.published_date,
             is_current=document.is_current,
             vector_ids=vector_ids,
+            pipeline_version=document.pipeline_version,
+            text_cleaned=document.text_cleaned,
         )
         data = self._read()
         versions = [item for item in data.get(document.document_id, []) if item.get("content_hash") != document.content_hash]

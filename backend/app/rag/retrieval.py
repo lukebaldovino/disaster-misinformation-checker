@@ -26,7 +26,8 @@ def chunk_id(chunk: ReportChunk) -> str:
     """Return a stable Pinecone ID for a source chunk."""
     if chunk.document_id and chunk.content_hash:
         return f"{chunk.document_id}:{chunk.content_hash[:16]}:{chunk.chunk_index}"
-    return f"{chunk.source}:{chunk.page}:{chunk.chunk_index}"
+    source_id = chunk.source_id or chunk.source
+    return f"{source_id}:{chunk.pipeline_version}:{chunk.page}:{chunk.chunk_index}"
 
 
 def build_vectors(
@@ -74,6 +75,9 @@ def build_vectors(
                             "earthquake_location": chunk.earthquake_location,
                             "depth_km": chunk.depth_km,
                             "advisory_status": chunk.advisory_status,
+                            "source_id": chunk.source_id or chunk.source,
+                            "pipeline_version": chunk.pipeline_version,
+                            "text_cleaned": chunk.text_cleaned,
                         }.items()
                         if value is not None
                     },
@@ -152,6 +156,26 @@ class PineconeRetriever:
                 namespace=self.namespace,
             )
         return len(vectors)
+
+    def delete_vectors(self, vector_ids: Sequence[str]) -> None:
+        """Delete exact vector IDs from this retriever's namespace."""
+        ids = list(vector_ids)
+        if ids:
+            self.index.delete(ids=ids, namespace=self.namespace)
+
+    def replace_source_chunks(
+        self,
+        chunks: Sequence[ReportChunk],
+        embeddings: Sequence[Sequence[float]],
+        old_vector_ids: Sequence[str],
+    ) -> int:
+        """Verify new vectors can be written before removing old source IDs."""
+        count = self.upsert_chunks(chunks, embeddings)
+        new_ids = {chunk_id(chunk) for chunk in chunks}
+        if len(new_ids) != count:
+            raise ValueError("Replacement chunks contain duplicate vector IDs")
+        self.delete_vectors([vector_id for vector_id in old_vector_ids if vector_id not in new_ids])
+        return count
 
     def query(
         self,

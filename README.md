@@ -23,6 +23,11 @@
 3. The command extracts/OCRs and embeds every supported document, then upserts the vectors into
    the configured Pinecone index and `reports` namespace.
 
+   All PDF, OCR, and HTML evidence passes through the shared deterministic
+   preprocessing pipeline before chunking and embedding. Vectors include
+   `source_id`, `pipeline_version`, and `text_cleaned` metadata so cleaning
+   changes can be identified and migrated without broad namespace deletion.
+
 Each indexed chunk includes citation metadata extracted from the report:
 the bulletin title, issued date, official URL printed in the PDF, filename,
 and page number. Re-run the indexing command after adding this metadata logic
@@ -32,6 +37,19 @@ The command does not delete existing Pinecone records. Each vector ID includes
 the source filename, page, and chunk number, so adding another document keeps
 chunks from earlier sources available. Running the command again refreshes records with
 matching IDs while leaving records from other sources untouched.
+
+To reprocess one source with explicit legacy vector IDs, use the migration
+command. It upserts and verifies the cleaned replacement before deleting only
+the supplied old IDs; use `--dry-run` to inspect the replacement without
+writing Pinecone. Ambiguous legacy IDs must be held for manual mapping rather
+than deleted by namespace.
+
+```powershell
+uv run python -m backend.app.rag.migrate_index `
+  "data\raw\PAGASA\TCB\TCB#9_maymay.pdf" `
+  --old-vector-id "TCB#9_maymay.pdf:1:0" `
+  --dry-run
+```
 
 ## Add official HTML advisories
 

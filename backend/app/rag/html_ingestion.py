@@ -15,7 +15,8 @@ import certifi
 import trafilatura
 from bs4 import BeautifulSoup
 
-from .pdf_ingestion import ReportChunk, _chunk_page, _normalize_text
+from .pdf_ingestion import ReportChunk, _chunk_page
+from .text_preprocessing import PIPELINE_VERSION, clean_html_text
 
 DEFAULT_TIMEOUT = 20
 USER_AGENT = "TamaRaw/0.1 (+https://github.com/lukebaldovino/disaster-misinformation-checker)"
@@ -53,6 +54,8 @@ class HTMLDocument:
     earthquake_location: str | None = None
     depth_km: float | None = None
     advisory_status: str | None = None
+    pipeline_version: str = PIPELINE_VERSION
+    text_cleaned: bool = True
 
 
 def canonicalize_url(url: str) -> str:
@@ -156,10 +159,11 @@ def _visible_text(soup: BeautifulSoup) -> str:
         value = " ".join(element.get_text(" ", strip=True).split())
         if value and (not parts or value != parts[-1]):
             parts.append(value)
-    text = _normalize_text("\n\n".join(parts))
+    selected_text = "\n\n".join(parts)
+    text = clean_html_text(selected_text) if selected_text else ""
     if len(text) < 40:
         fallback = trafilatura.extract(str(soup), include_links=True, include_tables=True)
-        text = _normalize_text(fallback or "")
+        text = clean_html_text(fallback or "") if fallback else ""
     if len(text) < 40:
         raise HTMLIngestionError("Could not identify reliable main advisory content")
     return text
@@ -245,6 +249,8 @@ def extract_html_document(
         document_id=document_id,
         retrieved_at=retrieved_at or datetime.now(UTC).isoformat(),
         is_current=is_current,
+        pipeline_version=PIPELINE_VERSION,
+        text_cleaned=True,
         **specialized,
     )
 
@@ -293,6 +299,9 @@ def document_chunks(document: HTMLDocument, *, chunk_size: int = 1200, overlap: 
             earthquake_location=document.earthquake_location,
             depth_km=document.depth_km,
             advisory_status=document.advisory_status,
+            source_id=document.document_id,
+            pipeline_version=document.pipeline_version,
+            text_cleaned=document.text_cleaned,
         )
         for index, text in enumerate(chunks)
     ]
