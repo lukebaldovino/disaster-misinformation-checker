@@ -8,6 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from .document_registry import DocumentRegistry
+from backend.app.document_management.hashing import stable_document_id
+from backend.app.document_management.ingestion_manager import IndexerWriter, IngestionManager
+from backend.app.document_management.registry import DocumentRegistry as SQLiteDocumentRegistry
+from backend.app.document_management.registry_models import DocumentIdentity
 from .html_ingestion import document_chunks, extract_url_document
 from .retrieval import chunk_id, index_chunks
 
@@ -30,6 +34,7 @@ def index_html_sources(
     timeout: float = 20,
     check_robots: bool = True,
     verify: str | bool | None = None,
+    sqlite_registry: SQLiteDocumentRegistry | None = None,
 ) -> int:
     document_registry = registry or DocumentRegistry()
     total = 0
@@ -43,9 +48,31 @@ def index_html_sources(
             check_robots=check_robots,
             verify=verify,
         )
+        chunks = document_chunks(document)
+        if sqlite_registry is not None:
+            identity = DocumentIdentity(
+                source_id=stable_document_id(document.agency or "unknown", document.source_url),
+                source_url=document.source_url,
+                agency=document.agency or "unknown",
+                document_type=document.document_type,
+                hazard_type=document.hazard_type,
+            )
+            chunks = [
+                chunk.__class__(**{**chunk.__dict__, "document_id": identity.document_id})
+                for chunk in chunks
+            ]
+            result = IngestionManager(sqlite_registry, IndexerWriter(indexer)).ingest(
+                identity,
+                chunks,
+                [[] for _ in chunks],
+                published_date=document.published_date,
+            )
+            if result.created:
+                document_registry.record(document, [f"{identity.document_id}:{document.content_hash[:16]}:{i}" for i in range(len(chunks))])
+            total += len(chunks) if result.created else 0
+            continue
         if document_registry.find_hash(document.document_id, document.content_hash):
             continue
-        chunks = document_chunks(document)
         total += indexer(chunks)
         document_registry.record(document, [chunk_id(chunk) for chunk in chunks])
     return total
@@ -56,18 +83,24 @@ def main() -> None:
     parser.add_argument("--sources", type=Path, default=Path("data") / "sources.json")
     parser.add_argument("--timeout", type=float, default=20)
     parser.add_argument("--skip-robots", action="store_true")
+    parser.add_argument("--registry-db", type=Path, help="Enable coordinated SQLite registry ingestion")
     parser.add_argument(
         "--insecure",
         action="store_true",
         help="Disable HTTPS certificate verification; use only for local troubleshooting",
     )
     args = parser.parse_args()
-    count = index_html_sources(
-        args.sources,
-        timeout=args.timeout,
-        check_robots=not args.skip_robots,
-        verify=False if args.insecure else None,
-    )
+    if args.registry_db:
+        with SQLiteDocumentRegistry(args.registry_db) as registry:
+            count = index_html_sources(
+                args.sources, timeout=args.timeout, check_robots=not args.skip_robots,
+                verify=False if args.insecure else None, sqlite_registry=registry,
+            )
+    else:
+        count = index_html_sources(
+            args.sources, timeout=args.timeout, check_robots=not args.skip_robots,
+            verify=False if args.insecure else None,
+        )
     print(f"Indexed {count} HTML chunks.")
 
 

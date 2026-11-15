@@ -8,6 +8,11 @@ from pathlib import Path
 
 from .pdf_ingestion import ReportChunk, extract_image_chunks, extract_pdf_chunks
 from .retrieval import index_chunks
+from backend.app.document_management.hashing import stable_document_id
+from backend.app.document_management.hashing import content_hash
+from backend.app.document_management.ingestion_manager import IndexerWriter, IngestionManager
+from backend.app.document_management.registry import DocumentRegistry as SQLiteDocumentRegistry
+from backend.app.document_management.registry_models import DocumentIdentity
 
 ChunkIndexer = Callable[[Sequence[ReportChunk]], int]
 SUPPORTED_SUFFIXES = {".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff"}
@@ -63,6 +68,7 @@ def index_pdf_directory(
     chunk_size: int = 1200,
     overlap: int = 200,
     indexer: ChunkIndexer = index_chunks,
+    sqlite_registry: SQLiteDocumentRegistry | None = None,
 ) -> tuple[int, list[Path]]:
     """Extract and index documents without deleting existing Pinecone records."""
     chunks, document_paths = collect_pdf_chunks(
@@ -70,7 +76,31 @@ def index_pdf_directory(
         chunk_size=chunk_size,
         overlap=overlap,
     )
-    indexed_count = indexer(chunks) if chunks else 0
+    if sqlite_registry is None:
+        indexed_count = indexer(chunks) if chunks else 0
+    else:
+        indexed_count = 0
+        writer = IndexerWriter(indexer)
+        for path in document_paths:
+            document_chunks = [chunk for chunk in chunks if chunk.source == path.name]
+            if not document_chunks:
+                continue
+            agency = path.parent.name if path.parent.name else "unknown"
+            source_key = str(path.resolve())
+            identity = DocumentIdentity(
+                source_id=stable_document_id(agency, source_key),
+                source_url=document_chunks[0].url,
+                agency=agency,
+                document_type=document_chunks[0].document_type or "report",
+                hazard_type=document_chunks[0].hazard_type,
+            )
+            digest = content_hash("\n\n".join(chunk.text for chunk in document_chunks))
+            result = IngestionManager(sqlite_registry, writer).ingest(
+                identity, document_chunks, [[] for _ in document_chunks],
+                published_date=document_chunks[0].published_date,
+            )
+            if result.created:
+                indexed_count += len(document_chunks)
     return indexed_count, document_paths
 
 
@@ -84,13 +114,19 @@ def main() -> None:
     )
     parser.add_argument("--chunk-size", type=int, default=1200)
     parser.add_argument("--overlap", type=int, default=200)
+    parser.add_argument("--registry-db", type=Path, help="Enable coordinated SQLite registry ingestion")
     args = parser.parse_args()
 
-    indexed_count, document_paths = index_pdf_directory(
-        args.data_dir,
-        chunk_size=args.chunk_size,
-        overlap=args.overlap,
-    )
+    if args.registry_db:
+        with SQLiteDocumentRegistry(args.registry_db) as registry:
+            indexed_count, document_paths = index_pdf_directory(
+                args.data_dir, chunk_size=args.chunk_size, overlap=args.overlap,
+                sqlite_registry=registry,
+            )
+    else:
+        indexed_count, document_paths = index_pdf_directory(
+            args.data_dir, chunk_size=args.chunk_size, overlap=args.overlap,
+        )
     print(f"Indexed {indexed_count} chunks from {len(document_paths)} documents.")
     for document_path in document_paths:
         print(f"- {document_path.name}")
