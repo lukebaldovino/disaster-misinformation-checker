@@ -219,6 +219,24 @@ class PineconeRetriever:
         )[0].tolist()
         return self.query(embedding, top_k=top_k, filter=filter)
 
+    def query_current(
+        self,
+        embedding: Sequence[float],
+        document_id: str,
+        registry: Any,
+        *,
+        top_k: int = 3,
+        filter: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Query only the registry's active content hash for one document."""
+        active = registry.active_version(document_id)
+        if active is None:
+            return self.query(embedding, top_k=top_k, filter=filter)
+        current_filter = dict(filter or {})
+        current_filter["document_id"] = {"$eq": document_id}
+        current_filter["content_hash"] = {"$eq": active.content_hash}
+        return self.query(embedding, top_k=top_k, filter=current_filter)
+
 
 def search_similar_chunks(
     claim: str,

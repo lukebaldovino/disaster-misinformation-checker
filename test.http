@@ -3,7 +3,7 @@ POST http://127.0.0.1:8000/api/check
 Content-Type: application/json
 
 {
-  "claim": "Possible floods in Metro manila in October 29 2026"
+  "claim": "Possible flash floods in Quezon today"
 }
 ###
 GET http://127.0.0.1:8000/

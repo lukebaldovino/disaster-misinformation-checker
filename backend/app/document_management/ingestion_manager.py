@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Protocol
@@ -10,6 +11,8 @@ from backend.app.rag.retrieval import chunk_id
 from .hashing import content_hash
 from .registry import DocumentRegistry
 from .registry_models import DocumentIdentity, VersionResult, VersionStatus
+
+LOGGER = logging.getLogger(__name__)
 
 
 class VectorWriter(Protocol):
@@ -46,6 +49,8 @@ class IngestionManager:
             raise ValueError("chunks must not be empty")
         cleaned_text = "\n\n".join(chunk.text for chunk in chunks)
         digest = content_hash(cleaned_text)
+        previous = self.registry.active_version(identity.document_id)
+        old_vector_ids = self.registry.vector_ids(previous.version_id) if previous else []
         result = self.registry.register_document(
             identity, digest, published_date=published_date
         )
@@ -77,6 +82,16 @@ class IngestionManager:
             if count != len(vector_ids):
                 raise ValueError(f"Vector writer stored {count} of {len(vector_ids)} chunks")
             self.registry.complete_indexing(result.version_id, vector_ids)
+            delete_vectors = getattr(self.vector_writer, "delete_vectors", None)
+            if old_vector_ids and callable(delete_vectors):
+                try:
+                    delete_vectors([vector_id for vector_id in old_vector_ids if vector_id not in vector_ids])
+                except Exception as exc:
+                    LOGGER.warning(
+                        "Replacement indexed but old-vector cleanup failed for %s: %s",
+                        identity.document_id,
+                        exc,
+                    )
         except Exception as exc:
             self.registry.mark_failed(result.version_id, str(exc))
             raise

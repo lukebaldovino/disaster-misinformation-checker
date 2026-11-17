@@ -7,7 +7,9 @@ We are building a disaster information checker named "Tama Raw" using RAG (Retri
 - Embedding: MiniLM L6 V2
 -LLM: Gemini Flash lite
 -  Vector Database: Pinecone
+-Registry Database: SQLite
 - Style: TBA
+
 
 
 The dog says "Woof!"

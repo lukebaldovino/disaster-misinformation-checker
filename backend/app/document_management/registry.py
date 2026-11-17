@@ -44,6 +44,49 @@ CREATE TABLE IF NOT EXISTS document_chunks (
     UNIQUE(version_id, pinecone_vector_id)
 );
 CREATE INDEX IF NOT EXISTS chunks_by_version ON document_chunks(version_id);
+CREATE TABLE IF NOT EXISTS schema_info (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS source_configs (
+    source_id TEXT PRIMARY KEY,
+    source_name TEXT NOT NULL UNIQUE,
+    adapter_key TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    check_interval_seconds INTEGER NOT NULL CHECK (check_interval_seconds > 0),
+    timeout_seconds REAL NOT NULL DEFAULT 20 CHECK (timeout_seconds > 0),
+    last_successful_check TEXT,
+    next_scheduled_check TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ingestion_runs (
+    run_id TEXT PRIMARY KEY,
+    source_id TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    status TEXT NOT NULL CHECK (status IN ('running','succeeded','partial','failed')),
+    documents_discovered INTEGER NOT NULL DEFAULT 0,
+    documents_processed INTEGER NOT NULL DEFAULT 0,
+    documents_skipped INTEGER NOT NULL DEFAULT 0,
+    errors TEXT
+);
+CREATE TABLE IF NOT EXISTS ingestion_run_documents (
+    run_id TEXT NOT NULL REFERENCES ingestion_runs(run_id) ON DELETE CASCADE,
+    document_id TEXT,
+    source_url TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('processed','skipped','failed','unavailable')),
+    error_message TEXT,
+    PRIMARY KEY (run_id, source_url)
+);
+CREATE TABLE IF NOT EXISTS worker_locks (
+    lock_key TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    acquired_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS runs_by_source ON ingestion_runs(source_id, started_at);
+CREATE INDEX IF NOT EXISTS due_sources ON source_configs(enabled, next_scheduled_check);
 """
 
 
@@ -194,6 +237,123 @@ class DocumentRegistry:
             "SELECT pinecone_vector_id FROM document_chunks WHERE version_id=? ORDER BY chunk_id", (version_id,)
         ).fetchall()
         return [row[0] for row in rows]
+
+    def active_version(self, document_id: str) -> DocumentVersion | None:
+        row = self.connection.execute(
+            "SELECT * FROM document_versions WHERE document_id=? AND status='indexed'",
+            (document_id,),
+        ).fetchone()
+        return self._version(row) if row else None
+
+    def start_run(self, run_id: str, source_id: str, started_at: str | None = None) -> None:
+        with self.connection:
+            self.connection.execute(
+                "INSERT INTO ingestion_runs(run_id, source_id, started_at, status) VALUES (?, ?, ?, 'running')",
+                (run_id, source_id, started_at or _now()),
+            )
+
+    def finish_run(
+        self,
+        run_id: str,
+        *,
+        status: str,
+        discovered: int,
+        processed: int,
+        skipped: int,
+        errors: list[str] | None = None,
+        finished_at: str | None = None,
+    ) -> None:
+        if status not in {"succeeded", "partial", "failed"}:
+            raise ValueError(f"Invalid run status: {status}")
+        with self.connection:
+            self.connection.execute(
+                """UPDATE ingestion_runs
+                   SET finished_at=?, status=?, documents_discovered=?,
+                       documents_processed=?, documents_skipped=?, errors=?
+                   WHERE run_id=?""",
+                (finished_at or _now(), status, discovered, processed, skipped,
+                 "\n".join(errors or []) or None, run_id),
+            )
+
+    def record_run_document(
+        self,
+        run_id: str,
+        source_url: str,
+        *,
+        status: str,
+        document_id: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        if status not in {"processed", "skipped", "failed", "unavailable"}:
+            raise ValueError(f"Invalid document run status: {status}")
+        with self.connection:
+            self.connection.execute(
+                """INSERT OR REPLACE INTO ingestion_run_documents
+                   (run_id, document_id, source_url, status, error_message)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (run_id, document_id, source_url, status, error_message),
+            )
+
+    def upsert_source_config(
+        self,
+        source_id: str,
+        source_name: str,
+        adapter_key: str,
+        *,
+        enabled: bool = True,
+        check_interval_seconds: int = 3600,
+        timeout_seconds: float = 20,
+    ) -> None:
+        now = _now()
+        with self.connection:
+            self.connection.execute(
+                """INSERT INTO source_configs
+                   (source_id, source_name, adapter_key, enabled,
+                    check_interval_seconds, timeout_seconds, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(source_id) DO UPDATE SET
+                    source_name=excluded.source_name, adapter_key=excluded.adapter_key,
+                    enabled=excluded.enabled, check_interval_seconds=excluded.check_interval_seconds,
+                    timeout_seconds=excluded.timeout_seconds, updated_at=excluded.updated_at""",
+                (source_id, source_name, adapter_key, int(enabled),
+                 check_interval_seconds, timeout_seconds, now, now),
+            )
+
+    def source_configs(self, *, enabled_only: bool = False) -> list[sqlite3.Row]:
+        query = "SELECT * FROM source_configs"
+        if enabled_only:
+            query += " WHERE enabled=1"
+        return self.connection.execute(query + " ORDER BY source_name").fetchall()
+
+    def mark_source_scheduled(self, source_id: str, next_scheduled_check: str) -> None:
+        with self.connection:
+            self.connection.execute(
+                """UPDATE source_configs
+                   SET next_scheduled_check=?, updated_at=?
+                   WHERE source_id=?""",
+                (next_scheduled_check, _now(), source_id),
+            )
+
+    def acquire_lock(self, lock_key: str, owner: str, ttl_seconds: int = 900) -> bool:
+        now = datetime.now(UTC)
+        expires = now.timestamp() + ttl_seconds
+        with self.connection:
+            self.connection.execute(
+                "DELETE FROM worker_locks WHERE lock_key=? AND expires_at <= ?",
+                (lock_key, now.isoformat()),
+            )
+            cursor = self.connection.execute(
+                """INSERT OR IGNORE INTO worker_locks
+                   (lock_key, owner, acquired_at, expires_at) VALUES (?, ?, ?, ?)""",
+                (lock_key, owner, now.isoformat(), datetime.fromtimestamp(expires, UTC).isoformat()),
+            )
+            return cursor.rowcount == 1
+
+    def release_lock(self, lock_key: str, owner: str) -> None:
+        with self.connection:
+            self.connection.execute(
+                "DELETE FROM worker_locks WHERE lock_key=? AND owner=?", (lock_key, owner)
+            )
 
     @staticmethod
     def _version(row: sqlite3.Row) -> DocumentVersion:

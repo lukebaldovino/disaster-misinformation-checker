@@ -91,6 +91,54 @@ including `pypdf`, are available. The existing
 defaults use the `sentence-transformers/all-MiniLM-L6-v2` embedding model and
 the `disaster-report-chunks` index.
 
+## Automated source worker
+
+The standalone worker monitors official sources independently of FastAPI. The
+first adapter is PAGASA; the adapter contract is reusable for PHIVOLCS, NDRRMC,
+and DENR-MGB. Run one check manually or use APScheduler in a separate terminal:
+
+```powershell
+uv run python -m backend.app.worker.worker --source PAGASA
+uv run python -m backend.app.worker.worker --source PAGASA --dry-run
+uv run python -m backend.app.worker.scheduler
+```
+
+PAGASA monitoring uses the official daily forecast PDF at
+`https://pubfiles.pagasa.dost.gov.ph/tamss/weather/pf.pdf`. The scheduler
+checks it at **04:30 and 16:30 Asia/Manila**. Unchanged SHA-256 content is
+skipped; changed content creates a new indexed version. A failed download
+leaves the previous active version in place.
+
+The worker records discovery runs, document outcomes, content hashes, versions,
+and exact Pinecone vector IDs in `data\document_registry.db`. Temporary source
+failures never remove the last indexed version. New versions are indexed before
+the registry activates them, and the scheduler coalesces missed checks while
+using SQLite locking and `max_instances=1` to avoid overlapping runs.
+
+Migrate the legacy HTML JSON registry with a reviewable dry run:
+
+```powershell
+uv run python -m backend.app.worker.migrate_registry --dry-run
+uv run python -m backend.app.worker.migrate_registry
+```
+
+These commands do not modify the JSON file. Records without verifiable vector
+IDs remain failed migration records for review rather than being marked active.
+
+### Start the website and worker together
+
+The FastAPI application starts the PAGASA worker automatically. It performs one
+forecast check during API startup, then continues at 04:30 and 16:30 in
+`Asia/Manila`. Set `PINECONE_API_KEY` first, then run:
+
+```powershell
+$env:PINECONE_API_KEY="your-pinecone-key"
+uv run uvicorn main:app --app-dir backend/app --reload
+```
+
+For a different registry database, set `TAMARAW_REGISTRY_DB`. To override the
+forecast URL for testing, set `TAMARAW_PAGASA_FORECAST_URL`.
+
 ## OCR setup
 
 The Python package `pytesseract` calls the Tesseract executable, which must also
