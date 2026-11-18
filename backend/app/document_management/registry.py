@@ -7,6 +7,10 @@ from typing import Iterable
 
 from .registry_models import DocumentIdentity, DocumentVersion, VersionResult, VersionStatus
 
+DEFAULT_REGISTRY_PATH = (
+    Path(__file__).resolve().parents[3] / "data" / "raw" / "document" / "registry.db"
+)
+
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -95,7 +99,7 @@ def _now() -> str:
 
 
 class DocumentRegistry:
-    def __init__(self, path: str | Path = Path("data") / "document_registry.db") -> None:
+    def __init__(self, path: str | Path = DEFAULT_REGISTRY_PATH) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(self.path)

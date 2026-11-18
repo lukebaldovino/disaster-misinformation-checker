@@ -110,7 +110,7 @@ skipped; changed content creates a new indexed version. A failed download
 leaves the previous active version in place.
 
 The worker records discovery runs, document outcomes, content hashes, versions,
-and exact Pinecone vector IDs in `data\document_registry.db`. Temporary source
+and exact Pinecone vector IDs in `data\raw\document\registry.db`. Temporary source
 failures never remove the last indexed version. New versions are indexed before
 the registry activates them, and the scheduler coalesces missed checks while
 using SQLite locking and `max_instances=1` to avoid overlapping runs.

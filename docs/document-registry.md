@@ -53,6 +53,11 @@ If the PDF request fails, the run is recorded as failed and the prior
 `indexed` version remains active. Failed replacement attempts never supersede
 the active version.
 
+The default SQLite registry path is
+`data\raw\document\registry.db`, resolved from the repository root rather than
+the current working directory. Override it explicitly with `--registry-db` or
+the `TAMARAW_REGISTRY_DB` environment variable.
+
 ## Run tests and visible demo
 
 ```powershell

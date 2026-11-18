@@ -3,7 +3,10 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from backend.app.document_management.registry import DocumentRegistry
+from backend.app.document_management.registry import (
+    DEFAULT_REGISTRY_PATH,
+    DocumentRegistry,
+)
 
 from .adapters.pagasa import PagasaAdapter
 from .source_checker import SourceChecker
@@ -15,7 +18,7 @@ DEFAULT_FORECAST_URL = PagasaAdapter.DEFAULT_FORECAST_URL
 def run_source(
     source: str,
     *,
-    registry_path: str | Path = Path("data") / "document_registry.db",
+    registry_path: str | Path = DEFAULT_REGISTRY_PATH,
     index_url: str = DEFAULT_FORECAST_URL,
     dry_run: bool = False,
 ) -> dict[str, int | str | list[str]]:
@@ -39,7 +42,7 @@ def main() -> None:
     parser.add_argument("--source", default="PAGASA")
     parser.add_argument("--all", action="store_true", help="Run all enabled sources (currently PAGASA).")
     parser.add_argument("--once", action="store_true", help="Compatibility flag; one run is always performed.")
-    parser.add_argument("--registry-db", type=Path, default=Path("data") / "document_registry.db")
+    parser.add_argument("--registry-db", type=Path, default=DEFAULT_REGISTRY_PATH)
     parser.add_argument("--index-url", default=DEFAULT_FORECAST_URL, help="PAGASA forecast PDF URL")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

@@ -14,11 +14,14 @@ for import_path in (str(REPOSITORY_ROOT), str(APP_DIR)):
 
 from fastapi import FastAPI
 from api.routes.checker import router
-from backend.app.document_management.registry import DocumentRegistry
+from backend.app.document_management.registry import (
+    DEFAULT_REGISTRY_PATH,
+    DocumentRegistry,
+)
 from backend.app.worker.scheduler import DEFAULT_FORECAST_URL, build_scheduler
 
 LOGGER = logging.getLogger("tamaraw.api")
-REGISTRY_PATH = Path(os.getenv("TAMARAW_REGISTRY_DB", "data/document_registry.db"))
+REGISTRY_PATH = Path(os.getenv("TAMARAW_REGISTRY_DB", DEFAULT_REGISTRY_PATH))
 FORECAST_URL = os.getenv("TAMARAW_PAGASA_FORECAST_URL", DEFAULT_FORECAST_URL)
 
 

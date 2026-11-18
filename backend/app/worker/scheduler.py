@@ -7,7 +7,10 @@ import signal
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from backend.app.document_management.registry import DocumentRegistry
+from backend.app.document_management.registry import (
+    DEFAULT_REGISTRY_PATH,
+    DocumentRegistry,
+)
 
 from .adapters.pagasa import PagasaAdapter
 from .source_checker import SourceChecker
@@ -106,7 +109,7 @@ def run_startup_catch_up(registry: DocumentRegistry, *, index_url: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the independent Tama Raw scheduler.")
-    parser.add_argument("--registry-db", type=Path, default=Path("data") / "document_registry.db")
+    parser.add_argument("--registry-db", type=Path, default=DEFAULT_REGISTRY_PATH)
     parser.add_argument("--index-url", default=DEFAULT_FORECAST_URL, help="PAGASA forecast PDF URL")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

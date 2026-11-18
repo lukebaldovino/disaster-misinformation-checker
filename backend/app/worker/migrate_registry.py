@@ -4,7 +4,10 @@ import argparse
 import json
 from pathlib import Path
 
-from backend.app.document_management.registry import DocumentRegistry
+from backend.app.document_management.registry import (
+    DEFAULT_REGISTRY_PATH,
+    DocumentRegistry,
+)
 from backend.app.document_management.registry_models import DocumentIdentity
 from backend.app.document_management.hashing import stable_document_id
 
@@ -55,7 +58,7 @@ def migrate_json(json_path: str | Path, registry: DocumentRegistry, *, dry_run: 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Import the legacy JSON registry into SQLite.")
     parser.add_argument("--json", type=Path, default=Path("data") / "document-registry.json")
-    parser.add_argument("--db", type=Path, default=Path("data") / "document_registry.db")
+    parser.add_argument("--db", type=Path, default=DEFAULT_REGISTRY_PATH)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     with DocumentRegistry(args.db) as registry:
