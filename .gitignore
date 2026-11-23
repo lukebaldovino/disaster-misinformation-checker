@@ -22,3 +22,5 @@ Thumbs.db
 *.log
 output/
 
+#SQLite database files
+data/document_registry.db
