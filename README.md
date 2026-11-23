@@ -94,20 +94,59 @@ the `disaster-report-chunks` index.
 ## Automated source worker
 
 The standalone worker monitors official sources independently of FastAPI. The
-first adapter is PAGASA; the adapter contract is reusable for PHIVOLCS, NDRRMC,
-and DENR-MGB. Run one check manually or use APScheduler in a separate terminal:
+PAGASA and PHIVOLCS adapters are reusable source implementations. Manual
+one-source commands remain available for diagnostics:
 
 ```powershell
 uv run python -m backend.app.worker.worker --source PAGASA
 uv run python -m backend.app.worker.worker --source PAGASA --dry-run
+uv run python -m backend.app.worker.worker --source PHIVOLCS --dry-run
 uv run python -m backend.app.worker.scheduler
+```
+
+If this machine cannot validate WOVOdat's certificate chain, use an explicit
+corporate or local CA PEM bundle:
+
+```powershell
+uv run python -m backend.app.worker.worker --source PHIVOLCS --dry-run `
+  --ca-bundle "C:\path\to\ca-bundle.pem"
+```
+
+Only for local troubleshooting, TLS verification can be disabled:
+
+```powershell
+$env:TAMARAW_INSECURE_TLS="1"
+uv run python -m backend.app.worker.worker --source PHIVOLCS --dry-run
 ```
 
 PAGASA monitoring uses the official daily forecast PDF at
 `https://pubfiles.pagasa.dost.gov.ph/tamss/weather/pf.pdf`. The scheduler
-checks it at **04:30 and 16:30 Asia/Manila**. Unchanged SHA-256 content is
+checks it every **12 hours** in `Asia/Manila`. Unchanged SHA-256 content is
 skipped; changed content creates a new indexed version. A failed download
 leaves the previous active version in place.
+
+PHIVOLCS WOVOdat bulletins are discovered from the official listing at
+`https://wovodat.phivolcs.dost.gov.ph/bulletin/list-of-bulletin`. The adapter
+parses server-rendered English bulletin links, including the bulletin ID,
+volcano route/name, bulletin date, language, and canonical detail URL. The
+initial implementation indexes English HTML entries only; Filipino variants
+are not indexed as separate duplicates.
+
+The FastAPI lifespan starts both PAGASA and PHIVOLCS in the existing shared
+APScheduler instance. Each source performs an immediate startup check, then
+recurs every 12 hours for PAGASA and every hour for PHIVOLCS. Configure intervals
+with `TAMARAW_PAGASA_INTERVAL_SECONDS` and
+`TAMARAW_PHIVOLCS_INTERVAL_SECONDS`. The normal local startup is still:
+
+```powershell
+$env:PINECONE_API_KEY="your-pinecone-key"
+uv run uvicorn main:app --app-dir backend/app --reload
+```
+
+Startup jobs and recurring jobs use separate stable IDs, `replace_existing`,
+`max_instances=1`, and source-specific SQLite locks. This prevents duplicate
+reload/startup execution and keeps PAGASA/PHIVOLCS failures independent.
+APScheduler shuts down with the FastAPI lifespan.
 
 The worker records discovery runs, document outcomes, content hashes, versions,
 and exact Pinecone vector IDs in `data\raw\document\registry.db`. Temporary source
@@ -127,9 +166,10 @@ IDs remain failed migration records for review rather than being marked active.
 
 ### Start the website and worker together
 
-The FastAPI application starts the PAGASA worker automatically. It performs one
-forecast check during API startup, then continues at 04:30 and 16:30 in
-`Asia/Manila`. Set `PINECONE_API_KEY` first, then run:
+The FastAPI application starts PAGASA and PHIVOLCS automatically in the same
+APScheduler instance. It performs one check per source during API startup, then
+repeats PAGASA every 12 hours and PHIVOLCS every hour. Set `PINECONE_API_KEY`
+first, then run:
 
 ```powershell
 $env:PINECONE_API_KEY="your-pinecone-key"

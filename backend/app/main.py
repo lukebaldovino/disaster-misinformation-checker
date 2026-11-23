@@ -23,19 +23,30 @@ from backend.app.worker.scheduler import DEFAULT_FORECAST_URL, build_scheduler
 LOGGER = logging.getLogger("tamaraw.api")
 REGISTRY_PATH = Path(os.getenv("TAMARAW_REGISTRY_DB", DEFAULT_REGISTRY_PATH))
 FORECAST_URL = os.getenv("TAMARAW_PAGASA_FORECAST_URL", DEFAULT_FORECAST_URL)
+PAGASA_INTERVAL_SECONDS = int(os.getenv("TAMARAW_PAGASA_INTERVAL_SECONDS", "43200"))
+PHIVOLCS_INTERVAL_SECONDS = int(os.getenv("TAMARAW_PHIVOLCS_INTERVAL_SECONDS", "3600"))
+PHIVOLCS_VERIFY: str | bool | None = os.getenv("TAMARAW_CA_BUNDLE")
+if os.getenv("TAMARAW_INSECURE_TLS") == "1":
+    PHIVOLCS_VERIFY = False
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     registry = DocumentRegistry(REGISTRY_PATH)
     registry.upsert_source_config(
-        "PAGASA", "PAGASA", "pagasa", check_interval_seconds=43200
+        "PAGASA", "PAGASA", "pagasa", check_interval_seconds=PAGASA_INTERVAL_SECONDS
+    )
+    registry.upsert_source_config(
+        "PHIVOLCS", "PHIVOLCS", "phivolcs_wovodat", check_interval_seconds=PHIVOLCS_INTERVAL_SECONDS
     )
     scheduler = build_scheduler(
         registry,
         index_url=FORECAST_URL,
         background=True,
         registry_path=REGISTRY_PATH,
+        pagasa_interval_seconds=PAGASA_INTERVAL_SECONDS,
+        phivolcs_interval_seconds=PHIVOLCS_INTERVAL_SECONDS,
+        phivolcs_verify=PHIVOLCS_VERIFY,
     )
     scheduler.add_job(
         scheduler.get_job("source:PAGASA").func,
@@ -43,10 +54,24 @@ async def lifespan(_app: FastAPI):
         run_date=None,
         id="source:PAGASA:startup",
         max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        scheduler.get_job("source:PHIVOLCS").func,
+        "date",
+        run_date=None,
+        id="source:PHIVOLCS:startup",
+        max_instances=1,
+        coalesce=True,
         replace_existing=True,
     )
     scheduler.start()
-    LOGGER.info("PAGASA worker started with immediate run and 04:30/16:30 Asia/Manila schedule")
+    LOGGER.info(
+        "Workers started: PAGASA every %s seconds; PHIVOLCS every %s seconds",
+        PAGASA_INTERVAL_SECONDS,
+        PHIVOLCS_INTERVAL_SECONDS,
+    )
     try:
         yield
     finally:
