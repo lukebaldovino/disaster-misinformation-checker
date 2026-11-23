@@ -8,7 +8,7 @@ from typing import Iterable
 from .registry_models import DocumentIdentity, DocumentVersion, VersionResult, VersionStatus
 
 DEFAULT_REGISTRY_PATH = (
-    Path(__file__).resolve().parents[3] / "data" / "raw" / "document" / "registry.db"
+    Path(__file__).resolve().parents[3] / "data" / "document_registry.db"
 )
 
 

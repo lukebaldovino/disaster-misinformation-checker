@@ -78,6 +78,10 @@ def build_vectors(
                             "source_id": chunk.source_id or chunk.source,
                             "pipeline_version": chunk.pipeline_version,
                             "text_cleaned": chunk.text_cleaned,
+                            "bulletin_id": chunk.bulletin_id,
+                            "bulletin_date": chunk.bulletin_date,
+                            "language": chunk.language,
+                            "source_type": chunk.source_type,
                         }.items()
                         if value is not None
                     },

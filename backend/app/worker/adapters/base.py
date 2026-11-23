@@ -18,15 +18,25 @@ class SourceAdapter(Protocol):
         ...
 
 
-def fetch_source(url: str, *, timeout: float) -> requests.Response:
+def fetch_source(
+    url: str,
+    *,
+    timeout: float,
+    verify: str | bool | None = None,
+) -> requests.Response:
     canonical = canonicalize_url(url)
     try:
-        response = requests.get(
-            canonical,
-            headers={"Accept": "text/html,application/xhtml+xml,application/pdf", "User-Agent": "TamaRaw/0.1"},
-            timeout=timeout,
-            allow_redirects=True,
-        )
+        request_kwargs = {
+            "headers": {
+                "Accept": "text/html,application/xhtml+xml,application/pdf",
+                "User-Agent": "TamaRaw/0.1",
+            },
+            "timeout": timeout,
+            "allow_redirects": True,
+        }
+        if verify is not None:
+            request_kwargs["verify"] = verify
+        response = requests.get(canonical, **request_kwargs)
         response.raise_for_status()
         return response
     except requests.RequestException as exc:

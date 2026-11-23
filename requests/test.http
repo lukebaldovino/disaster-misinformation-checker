@@ -3,7 +3,7 @@ POST http://127.0.0.1:8000/api/check
 Content-Type: application/json
 
 {
-  "claim": "Possible flash floods in metro manila and rest of the country today"
+  "claim": "Bulusan Volcano is an active volcano"
 }
 ###
 GET http://127.0.0.1:8000/
