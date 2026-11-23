@@ -17,14 +17,8 @@ venv/
 .DS_Store
 Thumbs.db
 
-# Generated RAG data
-chunks.json
-small-chunks.json
-data/processed/
 
 # Logs and local outputs
 *.log
 output/
 
-# Source PDFs, if private or too large
-data/raw/*.pdf
