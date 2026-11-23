@@ -10,6 +10,7 @@ from backend.app.document_management.hashing import stable_document_id
 from backend.app.rag.pdf_ingestion import ReportChunk
 
 from .adapters.pagasa import PagasaAdapter
+from .adapters.phivolcs import PhivolcsWovodatAdapter
 from .migrate_registry import migrate_json
 from .models import DiscoveredDocument, DiscoveryResult
 from .scheduler import build_scheduler
@@ -119,13 +120,46 @@ class WorkerTests(unittest.TestCase):
                 self.assertEqual(result["status"], "failed")
                 self.assertEqual(active_after.version_id, active_before.version_id)
 
-    def test_scheduler_uses_manila_twice_daily_cron(self) -> None:
+    def test_scheduler_uses_independent_12_hour_and_hourly_intervals(self) -> None:
         registry = Mock()
         scheduler = build_scheduler(registry, index_url=PagasaAdapter.DEFAULT_FORECAST_URL)
-        job = scheduler.get_job("source:PAGASA")
-        self.assertEqual(str(job.trigger.timezone), "Asia/Manila")
-        self.assertEqual(str(job.trigger.fields[5]), "4,16")
-        self.assertEqual(str(job.trigger.fields[6]), "30")
+        pagasa = scheduler.get_job("source:PAGASA")
+        phivolcs = scheduler.get_job("source:PHIVOLCS")
+        self.assertIsNotNone(pagasa)
+        self.assertIsNotNone(phivolcs)
+        self.assertEqual(str(pagasa.trigger.timezone), "Asia/Manila")
+        self.assertEqual(str(phivolcs.trigger.timezone), "Asia/Manila")
+        self.assertEqual(pagasa.trigger.interval.total_seconds(), 43200)
+        self.assertEqual(phivolcs.trigger.interval.total_seconds(), 3600)
+        self.assertEqual(pagasa.max_instances, 1)
+        self.assertEqual(phivolcs.max_instances, 1)
+
+    def test_phivolcs_adapter_discovers_english_entries(self) -> None:
+        html = """
+        <html><body>
+        <a href="/bulletin/activity-bvo?bid=15181&lang=en">
+          <p>Bulusan Volcano Summary Bulletin English 23 November 2026</p>
+        </a>
+        <a href="/bulletin/activity-mvo?bid=15180&lang=en">
+          <p>Mayon Volcano Summary Bulletin English 23 November 2026</p>
+        </a>
+        </body></html>
+        """
+        response = Mock(
+            text=html,
+            url="https://wovodat.phivolcs.dost.gov.ph/bulletin/list-of-bulletin",
+            headers={"Content-Type": "text/html"},
+        )
+        response.raise_for_status.return_value = None
+        adapter = PhivolcsWovodatAdapter()
+        with patch("backend.app.worker.adapters.phivolcs.requests.get", return_value=response):
+            result = adapter.discover()
+        self.assertEqual(len(result.documents), 2)
+        bulusan = next(document for document in result.documents if document.volcano_name.startswith("Bulusan"))
+        self.assertEqual(bulusan.bulletin_id, "15181")
+        self.assertEqual(bulusan.language, "en")
+        self.assertEqual(bulusan.bulletin_date, "23 November 2026")
+        self.assertIn("lang=en", bulusan.source_url)
 
 
 if __name__ == "__main__":

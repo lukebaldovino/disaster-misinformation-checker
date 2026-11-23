@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from time import sleep
 from urllib.parse import urlparse
@@ -105,10 +106,14 @@ class SourceChecker:
             source_url=document.source_url,
             agency=agency,
             document_type=document.document_type,
-            hazard_type=document.hazard_type,
+            hazard_type=document.hazard_type or ("volcano" if agency == "PHIVOLCS" else None),
         )
         if document.document_type == "report" or document.source_url.lower().split("?", 1)[0].endswith(".pdf"):
-            response = fetch_source(document.source_url, timeout=self.fetch_timeout)
+            response = fetch_source(
+                document.source_url,
+                timeout=self.fetch_timeout,
+                verify=document.verify,
+            )
             with tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / (Path(urlparse(document.source_url).path).name or "source.pdf")
                 path.write_bytes(response.content)
@@ -117,10 +122,28 @@ class SourceChecker:
             html = extract_url_document(
                 document.source_url, agency=agency, hazard_type=document.hazard_type,
                 document_type=document.document_type, check_robots=False,
+                verify=document.verify,
             )
             chunks = document_chunks(html)
         if not chunks:
             raise ValueError("no usable chunks extracted")
+        chunks = [
+            replace(
+                chunk,
+                title=chunk.title or document.title,
+                date=chunk.date or document.bulletin_date,
+                url=chunk.url or document.source_url,
+                volcano_name=chunk.volcano_name or document.volcano_name,
+                hazard_type=chunk.hazard_type or document.hazard_type,
+                document_type=chunk.document_type or document.document_type,
+                published_date=chunk.published_date or document.published_date,
+                bulletin_id=chunk.bulletin_id or document.bulletin_id,
+                bulletin_date=chunk.bulletin_date or document.bulletin_date,
+                language=chunk.language or document.language,
+                source_type="volcano bulletin" if agency == "PHIVOLCS" else chunk.source_type,
+            )
+            for chunk in chunks
+        ]
         if dry_run:
             return "skipped"
         writer = self.vector_writer or IndexerWriter(self.indexer)

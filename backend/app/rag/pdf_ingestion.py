@@ -61,6 +61,10 @@ class ReportChunk:
     source_id: str | None = None
     pipeline_version: str = PIPELINE_VERSION
     text_cleaned: bool = True
+    bulletin_id: str | None = None
+    bulletin_date: str | None = None
+    language: str | None = None
+    source_type: str | None = None
 
 
 class DocumentIngestionError(RuntimeError):
