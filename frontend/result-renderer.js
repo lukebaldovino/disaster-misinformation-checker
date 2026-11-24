@@ -19,12 +19,28 @@ const VERDICTS = {
   },
 };
 
+const METADATA_ICONS = {
+  Source: 'M4 1.75h5l3 3v9.5H4z M9 1.75v3h3 M6 8h4 M6 10.5h4',
+  Date: 'M3 3.5h10v9H3z M5 2v3 M11 2v3 M3 6h10',
+  Page: 'M4 1.75h5l3 3v9.5H4z M9 1.75v3h3 M6 8h4 M6 10.5h3',
+};
+
 const $ = selector => document.querySelector(selector);
 
 function addMetadata(container, label, value) {
   if (value === null || value === undefined || value === '') return;
   const item = document.createElement('span');
-  item.textContent = `${label}: ${value}`;
+  item.className = 'evidence-metadata-item';
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.classList.add('evidence-metadata-icon');
+  icon.setAttribute('viewBox', '0 0 16 16');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', METADATA_ICONS[label]);
+  icon.append(path);
+  const text = document.createElement('span');
+  text.textContent = `${label}: ${value}`;
+  item.append(icon, text);
   container.append(item);
 }
 
@@ -55,16 +71,20 @@ function renderEvidence(evidence) {
     const card = document.createElement('article');
     card.className = 'evidence-card';
 
+    const header = document.createElement('div');
+    header.className = 'evidence-header';
+
     const heading = document.createElement('h3');
     heading.textContent = item.title || `Evidence ${index + 1}`;
-    card.append(heading);
+    header.append(heading);
 
     const category = document.createElement('span');
     category.className = 'evidence-category';
     category.textContent = item.sourceType === 'live_web'
       ? 'Live web source'
       : 'Knowledge base source';
-    card.append(category);
+    header.append(category);
+    card.append(header);
 
     const metadata = document.createElement('p');
     metadata.className = 'evidence-metadata';
