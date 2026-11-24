@@ -4,6 +4,8 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 # Support both `uvicorn main:app --app-dir backend/app` and
 # `python backend/app/main.py` from any working directory.
 APP_DIR = Path(__file__).resolve().parent
@@ -11,6 +13,8 @@ REPOSITORY_ROOT = APP_DIR.parents[1]
 for import_path in (str(REPOSITORY_ROOT), str(APP_DIR)):
     if import_path not in sys.path:
         sys.path.insert(0, import_path)
+
+load_dotenv(REPOSITORY_ROOT / ".env")
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
