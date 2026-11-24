@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7f3">
+  <meta name="description" content="Check disaster-related claims before you share. TAMA RAW? helps you compare posts with trusted sources.">
+  <title>TAMA RAW? — Before you share, verify.</title>
+  <link rel="stylesheet" href="style.css">
+  
+  <script type="module" src="app.js">
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#check" aria-label="TAMA RAW home"><img src="assets/brand-mark.png" alt="TAMA RAW? — before you share, verify"></a>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span><span class="sr-only">Toggle navigation</span></button>
+      <nav class="primary-nav" id="primary-nav" aria-label="Main navigation">
+        <a class="nav-link active" href="#check">Check a Claim</a>
+        <a class="nav-link" href="#latest">Latest Checks</a>
+        <a class="nav-link" href="#disaster">Disaster Information</a>
+        <a class="nav-link nav-about" href="#about">About</a>
+        <a class="button button-outline button-emergency" href="#emergency"><img class="lifebuoy" src="assets/icons/header-lifebuoy.png" alt=""> Emergency Resources</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="home-section section-wrap" id="check" aria-labelledby="home-title">
+      <div class="home-intro">
+        <div>
+          <h1 id="home-title">TAMA RAW?<span class="attention-mark" aria-hidden="true"><i></i><i></i></span></h1>
+          <p class="home-tagline">Before you share, verify.</p>
+          <p class="home-description">Check disaster-related claims, posts, and links before misinformation spreads.</p>
+        </div>
+      </div>
+
+      <form class="claim-card" id="claim-form">
+      <div class="claim-tabs" role="tablist" aria-label="How would you like to check this claim?">
+          <button class="claim-tab selected" type="button" role="tab" aria-selected="true" data-mode="claim"><svg class="icon tab-icon document-icon" viewBox="0 0 24 30" aria-hidden="true"><path d="M2 1h14l6 6v22H2zM16 1v6h6M5 12h14M5 17h14M5 22h14"/></svg> Enter a claim</button>
+        </div>
+        <div class="claim-form-row">
+          <label class="sr-only" for="claim-input">Write a disaster-related claim</label>
+          <svg class="icon input-icon document-input-icon" id="input-icon" viewBox="0 0 24 30" aria-hidden="true"><path d="M2 1h14l6 6v22H2zM16 1v6h6M5 12h14M5 17h14M5 22h14"/></svg>
+          <textarea id="claim-input" rows="1" placeholder="Type a disaster-related claim…" required></textarea>
+          <button class="button button-primary check-button" type="submit"><img class="shield-icon" src="assets/icons/check-now.png" alt=""> Check now</button>
+        </div>
+        <p class="claim-helper">We compare claims with trusted sources and disaster information.</p>
+        <div class="examples"><strong>Examples:</strong><button type="button" class="example-chip">Flood warning in Batangas</button><button type="button" class="example-chip">Earthquake alert</button></div>
+        <p class="form-message" id="form-message" role="status" aria-live="polite"></p>
+      </form>
+
+      <section class="result-view section-wrap" id="result-view" aria-labelledby="result-title" hidden>
+        <a class="result-back" href="#check"><span aria-hidden="true">←</span> Back to check a claim</a>
+        <div class="result-layout">
+          <div class="result-main">
+            <section class="claim-submitted-card">
+              <div class="claim-meta"><span class="claim-type" id="claim-type">CLAIM SUBMITTED</span><time id="claim-checked-time">Not checked yet</time></div>
+              <blockquote id="result-claim">Your submitted claim will appear here.</blockquote>
+              <p class="claim-source" id="claim-source">Source of claim: Claim text submitted</p>
+            </section>
+            <section class="verdict-result verdict-insufficient" id="verdict-box">
+              <img class="verdict-image" id="verdict-image" src="assets/icons/verdict-insufficient.png" alt="Verdict">
+              <div class="verdict-copy"><span class="eyebrow">VERDICT</span><h1 id="result-title" tabindex="-1">Awaiting result</h1><p id="verdict-copy">The result will appear after the claim is checked.</p></div>
+              <div class="evidence-strength" id="evidence-strength"><span>Evidence strength</span><b><i></i><i></i><i></i><i></i></b><small>Strong - 3 sources</small></div>
+            </section>
+            <p class="evacuation-warning" id="evacuation-warning"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r=".8" class="info-dot"/></svg>Always follow instructions from your local government unit and NDRRMC when deciding whether to evacuate.</p>
+            <section class="why-card" id="why-card"><h2>Why this verdict?</h2><p id="result-explanation"></p><div class="claim-comparison" hidden><div><h3>What the claim says</h3><ul><li>Claim submitted for evaluation</li></ul></div><div><h3>What the official sources say</h3><ul><li>See the evidence cards below.</li></ul></div></div></section>
+            <section class="supporting-sources" id="supporting-sources"><h2>Supporting Evidence</h2><div class="evidence-list" id="evidence-list"></div>
+              <div hidden>
+              <article><img class="source-seal" src="assets/agencies/pagasa.png" alt=""><div><h3>Tropical Cyclone Bulletin — Latest Advisory</h3><p>PAGASA · Official agency · Oct 16, 2026</p></div><a href="https://www.pagasa.dost.gov.ph/" target="_blank" rel="noreferrer">Open source <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg></a></article>
+              <article><img class="source-seal" src="assets/agencies/ndrrmc.png" alt=""><div><h3>Situational Report — Typhoon Response</h3><p>NDRRMC · Official agency · Oct 16, 2026</p></div><a href="https://ndrrmc.gov.ph/" target="_blank" rel="noreferrer">Open source <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg></a></article>
+              <article><img class="source-seal batangas-seal" src="assets/agencies/batangas-city-seal.png" alt=""><div><h3>Batangas City Advisory on Preventive Evacuation</h3><p>Local government · Official page · Oct 16, 2026</p></div><a href="#emergency">Open source <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg></a></article>
+              </div>
+            </section>
+            <section class="share-panel"><div><h2>Before you share</h2><p>Help stop it from spreading. Share the verdict instead of the original post.</p></div><div class="share-actions"><button class="button button-primary" id="copy-verdict" type="button">Copy verdict summary</button><button class="button button-secondary" id="share-result" type="button">Share result link</button><button class="button button-secondary" id="save-result" type="button">Save as image</button></div></section>
+            <p class="result-disclaimer">TAMA RAW? helps you evaluate information; it is not the final authority on whether a disaster claim is true. Results can be incomplete when situations are developing. For safety decisions, always consult PAGASA, PHIVOLCS, NDRRMC or your local government unit.</p>
+          </div>
+          <aside class="result-sidebar">
+            <section class="sidebar-latest"><div class="sidebar-title"><h2>Latest Checks</h2><a href="#latest">View all →</a></div><p>Recent fact-checks and verified disaster-related information</p>
+              <a class="sidebar-check" href="#latest"><img src="assets/storm-thumb.png" alt=""><span><b>TYPHOON</b><strong>PAGASA issues clarification on circulating typhoon warning</strong></span><i>›</i></a>
+              <a class="sidebar-check" href="#latest"><img src="assets/flood-thumb.png" alt=""><span><b>FLOOD</b><strong>False claim of “mass evacuation” in Batangas City debunked</strong></span><i>›</i></a>
+              <a class="sidebar-check" href="#latest"><img src="assets/quake-thumb.png" alt=""><span><b>EARTHQUAKE</b><strong>No official announcement of magnitude 6.5 earthquake in Mindanao</strong></span><i>›</i></a>
+            </section>
+            <section class="verdict-guide"><h2>How to read verdicts</h2><article><img src="assets/icons/verdict-supported-guide.png" alt=""><p><b>Supported</b><span>Matches official sources.</span></p></article><article><img src="assets/icons/verdict-contradicted-guide.png" alt=""><p><b>Contradicted</b><span>Contradicted by official sources.</span></p></article><article><img src="assets/icons/verdict-insufficient-guide.png" alt=""><p><b>Insufficient Evidence</b><span>Partly true, missing context.</span></p></article><a href="#about">See examples →</a></section>
+          </aside>
+        </div>
+      </section>
+
+      <div class="loading-overlay" id="loading-overlay" role="status" aria-live="polite" hidden>
+        <section class="loading-card" aria-labelledby="loading-title">
+          <span class="loading-badge">Loading State</span>
+          <h2 id="loading-title">Checking your claim...</h2>
+          <div class="loading-progress" role="progressbar" aria-label="Checking your claim" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62"><span></span></div>
+          <ol class="loading-steps"><li class="complete"><span aria-hidden="true"><svg viewBox="0 0 18 18"><path d="m3.5 9.5 3.2 3.2 7.8-8"/></svg></span>Reading the claim and its context</li><li class="complete"><span aria-hidden="true"><svg viewBox="0 0 18 18"><path d="m3.5 9.5 3.2 3.2 7.8-8"/></svg></span>Cross-checking PAGASA, PHIVOLCS, NDRRMC and news</li><li><span aria-hidden="true"></span>Preparing the verdict and evidence</li></ol>
+        </section>
+      </div>
+
+      <div class="section-heading centered"><h2>How <span class="dark-title">TAMA RAW?</span> checks information</h2></div>
+      <div class="steps-grid">
+        <article class="step-card"><img class="step-icon" src="assets/icons/step-claim.png" alt=""><div><h3>1. Read the claim</h3><p>We analyze the content, context, and source of the claim or link.</p></div></article>
+        <article class="step-card"><img class="step-icon" src="assets/icons/step-search.png" alt=""><div><h3>2. Cross-check sources</h3><p>We compare it with trusted government, news, and reliable sources.</p></div></article>
+        <article class="step-card"><img class="step-icon" src="assets/icons/step-evidence.png" alt=""><div><h3>3. Show the evidence</h3><p>You will see a clear verdict with supporting sources and context.</p></div></article>
+      </div>
+      <div class="trusted-strip" id="sources"><img class="trusted-mark" src="assets/icons/trusted-shield.png" alt=""><strong>Trusted information sources</strong><span class="divider"></span><span class="agency-pill"><img src="assets/agencies/pagasa.png" alt=""/> PAGASA</span><span class="agency-pill"><img src="assets/agencies/phivolcs.png" alt=""/> PHIVOLCS</span><span class="agency-pill"><img src="assets/agencies/ndrrmc.png" alt=""/> NDRRMC</span><span class="agency-pill"><img src="assets/agencies/local-government-mark.png" alt=""/> Local Government</span><span class="divider divider-after"></span><a class="source-link" href="#emergency">Learn about our sources <span>→</span></a></div>
+    </section>
+
+    <section class="section-wrap latest-section" id="latest" aria-labelledby="latest-title">
+      <div class="section-topline"><div><h2 id="latest-title">Latest Checks</h2><p class="section-lede">Recent disaster-related claims and fact-checking updates.</p></div><label class="search-field"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="7.3"/><path d="m16.2 16.2 5 5"/></svg><input id="check-search" type="search" placeholder="Search past checks…" aria-label="Search past checks"></label></div>
+      <div class="filter-row" aria-label="Filter latest checks"><div class="filter-buttons"><button class="filter-chip active" type="button" data-filter="all">All</button><button class="filter-chip" type="button" data-filter="supported">Supported</button><button class="filter-chip" type="button" data-filter="contradicted">Contradicted</button><button class="filter-chip" type="button" data-filter="insufficient">Insufficient</button></div></div>
+      <div class="checks-list" id="checks-list">
+        <article class="check-item" data-verdict="supported"><img src="assets/storm-thumb.png" alt="Satellite view of a typhoon near the Philippines"><div><span class="status status-supported">● Supported</span><h3>PAGASA issues clarification on circulating typhoon warning</h3><p>PAGASA clarified that there is no typhoon named Leon and no storm signals are currently in effect.</p><time>September 28, 2026</time></div><span class="item-arrow" aria-hidden="true">›</span></article>
+        <article class="check-item" data-verdict="contradicted"><img src="assets/flood-thumb.png" alt="Homes surrounded by floodwater"><div><span class="status status-contradicted">● Contradicted</span><h3>False claim of “mass evacuation” in Batangas City, debunked</h3><p>The local government confirmed that there is no mass evacuation in Batangas City.</p><time>August 18, 2026</time></div><span class="item-arrow" aria-hidden="true">›</span></article>
+        <article class="check-item" data-verdict="insufficient"><img src="assets/quake-thumb.png" alt="Map graphic showing an earthquake location"><div><span class="status status-insufficient">● Insufficient</span><h3>No official announcement of magnitude 6.5 earthquake in Mindanao</h3><p>PHIVOLCS said there is no recorded earthquake with magnitude 6.5 in Mindanao.</p><time>July 17, 2026</time></div><span class="item-arrow" aria-hidden="true">›</span></article>
+        <article class="check-item" data-verdict="supported"><img src="assets/flood-support.png" alt="Residents wading through floodwater"><div><span class="status status-supported">● Supported</span><h3>LGU confirms flood-control measures in affected areas</h3><p>The city government released an official statement about an ongoing flood-control operation.</p><time>October 15, 2026</time></div><span class="item-arrow" aria-hidden="true">›</span></article>
+      </div>
+      <p class="empty-state" id="empty-checks" hidden>No sample checks match your search.</p>
+      <button class="button button-secondary load-more" id="load-more" type="button">Load more</button>
+    </section>
+
+    <section class="disaster-section" id="disaster" aria-labelledby="disaster-title">
+      <div class="disaster-banner" role="img" aria-label="Disaster Information. Stay informed. Be prepared. Stay safe."><h2 id="disaster-title" class="sr-only">Disaster Information</h2></div>
+      <div class="section-wrap disaster-content">
+        <div class="disaster-toolbar"><div class="hazard-tabs" role="tablist" aria-label="Choose a disaster topic"><button class="hazard-tab selected" type="button" role="tab" aria-selected="true" data-hazard="typhoon">Typhoon</button><button class="hazard-tab" type="button" role="tab" aria-selected="false" data-hazard="flood">Flood</button><button class="hazard-tab" type="button" role="tab" aria-selected="false" data-hazard="earthquake">Earthquake</button><button class="hazard-tab" type="button" role="tab" aria-selected="false" data-hazard="volcano">Volcano</button><button class="hazard-tab" type="button" role="tab" aria-selected="false" data-hazard="landslide">Landslide</button></div><aside class="safety-alert"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v7m0 4h.01"/></svg><p>This page is a general guide. For live warnings and evacuation orders, always follow PAGASA, PHIVOLCS, NDRRMC, and your local government.</p></aside></div>
+        <div class="hazard-overview">
+          <article class="panel hazard-panel"><span class="topic-badge" id="hazard-badge">TYPHOON</span><h3 id="hazard-heading">What to know about typhoons</h3><p id="hazard-description">A typhoon brings strong winds, heavy rain, floods, and storm surge. Warnings are issued by PAGASA and updated through the day, so read the latest bulletin, not a screenshot of an old one.</p><h4 id="scale-heading">Wind signal ladder</h4><div class="scale-list" id="scale-list"></div><a class="inline-link" id="agency-reference" href="https://www.pagasa.dost.gov.ph/" target="_blank" rel="noreferrer"><span id="agency-reference-label">Read the full definitions on PAGASA</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg></a></article>
+          <div class="map-placeholder"><strong>IMAGE (<span id="map-label">Typhoon track map or infographic</span>)</strong></div>
+        </div>
+        <section class="panel tip-panel" id="tip-panel"><h3 id="tip-heading"></h3><div class="tip-grid" id="tip-grid"></div></section>
+        <div class="before-after-heading"><h3>Before, during and after</h3></div>
+        <div class="phase-grid" id="phase-grid"></div>
+        <div class="prepared-grid"><section class="panel checklist-panel"><h3 id="checklist-heading">Go-bag checklist</h3><div class="checklist-items" id="checklist-items"></div><button class="button button-secondary" type="button" id="print-checklist">Download printable checklist</button></section><aside class="myth-panel"><span class="eyebrow">COMMON MYTHS</span><h3 id="myth-heading">Rumors we see every typhoon season</h3><ul id="myth-list"></ul><a class="button button-light" href="#latest">See related fact-checks</a></aside></div>
+      </div>
+    </section>
+
+    <section class="section-wrap emergency-section" id="emergency" aria-labelledby="emergency-title">
+        <div class="emergency-hero"><div class="emergency-hero-copy"><p class="eyebrow"><img class="icon-inline emergency-lifebuoy" src="assets/icons/header-lifebuoy.png" alt=""> EMERGENCY RESOURCES</p><h2 id="emergency-title">Need Help? You're Not Alone.</h2><p>Access official hotlines, government agencies, and trusted resources to keep you informed and safe during and after a disaster.</p></div><img class="emergency-illustration" src="assets/emergency-illustration.png" alt=""></div>
+      <div class="resource-heading"><span class="resource-icon" aria-hidden="true"><svg class="icon government-building-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 2 9v2h28V9L16 3Zm-9 10v11H4v3h24v-3h-3V13h-4v11h-4V13h-4v11h-4V13H7Z"/></svg></span><div><h3>Government Agencies</h3><p>Official agencies that provide disaster updates, alerts, and emergency assistance.</p></div></div>
+      <div class="agency-grid">
+        <a class="agency-card" href="https://www.pagasa.dost.gov.ph/" target="_blank" rel="noreferrer"><img class="agency-logo" src="assets/agencies/pagasa.png" alt="PAGASA seal"><h4>PAGASA</h4><p>Weather forecasts, typhoon updates, and weather alerts.</p><span>Visit site →</span></a>
+        <a class="agency-card" href="https://www.phivolcs.dost.gov.ph/" target="_blank" rel="noreferrer"><img class="agency-logo" src="assets/agencies/phivolcs.png" alt="PHIVOLCS seal"><h4>PHIVOLCS</h4><p>Earthquake and volcanic activity updates and advisories.</p><span>Visit site →</span></a>
+        <a class="agency-card" href="https://ndrrmc.gov.ph/" target="_blank" rel="noreferrer"><img class="agency-logo" src="assets/agencies/ndrrmc.png" alt="NDRRMC seal"><h4>NDRRMC</h4><p>Disaster response and risk reduction information.</p><span>Visit site →</span></a>
+        <a class="agency-card" href="https://www.dswd.gov.ph/" target="_blank" rel="noreferrer"><img class="agency-logo" src="assets/agencies/dswd-complete.png" alt="DSWD seal"><h4>DSWD</h4><p>Relief operations, family assistance, and social services.</p><span>Visit site →</span></a>
+        <a class="agency-card" href="https://dfa.gov.ph/" target="_blank" rel="noreferrer"><img class="agency-logo" src="assets/agencies/dfa.png" alt="DFA seal"><h4>DFA</h4><p>Travel advisories and assistance for Filipinos abroad.</p><span>Visit site →</span></a>
+      </div>
+      <div class="resource-heading"><span class="resource-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 32 32"><path d="M8 4h5l3 8-4 3a21 21 0 0 0 9 9l3-4 8 3v5c0 2-2 3-4 3C15 29 3 17 3 7c0-2 1-3 5-3Z" transform="translate(-2 -1) scale(.95)"/></svg></span><div><h3>Hotlines &amp; Contact Numbers</h3><p>Call or text for immediate assistance during emergencies.</p></div></div>
+      <div class="hotline-grid">
+        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/ndrrmc.png" alt="NDRRMC seal"><div><h4>NDRRMC</h4><strong>(02) 8911 5061</strong><p>Disaster response hotline</p></div></article>
+        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/red-cross.png" alt="Philippine Red Cross seal"><div><h4>PH Red Cross</h4><strong>+63 (2) 8790-2300</strong><p>Emergency assistance</p></div></article>
+        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/dswd-complete.png" alt="DSWD seal"><div><h4>DSWD</h4><strong>(02) 8931 8101</strong><p>Social welfare and relief</p></div></article>
+        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/pnp.png" alt="Philippine National Police seal"><div><h4>PNP</h4><strong>911</strong><p>National emergency hotline</p></div></article>
+        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/bfp-complete-final.png" alt="Bureau of Fire Protection seal"><div><h4>BFP</h4><strong>(02) 8426-0219</strong><p>Fire and rescue</p></div></article>
+      </div>
+    </section>
+
+    <section class="section-wrap about-section" id="about" aria-labelledby="about-title">
+      <div class="about-intro"><div><p class="eyebrow">ABOUT THE PROJECT</p><h2 id="about-title">Before you share, verify.</h2><p>TAMA RAW? is a web-based disaster misinformation checker. Type a claim and compare it with official announcements and credible news so you can see what the evidence says.</p><div class="button-row"><a class="button button-primary" href="#check">Check a claim</a><a class="button button-secondary" href="#sources">See our sources</a></div></div><aside class="name-card"><p class="eyebrow">ABOUT THE NAME</p><h3>“Tama raw?”</h3><p>A familiar Filipino question when a rumor goes around: is that really right? The site is built to help you answer it before you hit share. Just as the tamaraw stays alert to its surroundings, people should stay alert to the information they consume.</p></aside></div>
+      <section class="problem-panel"><div><p class="eyebrow">THE PROBLEM</p><h3>Rumors travel faster than advisories.</h3><p>During typhoons, floods and earthquakes, many people turn to social media for updates. False or misleading posts can cause panic, confusion and unsafe decisions, and people often share unverified announcements without checking where they came from.</p></div><div class="problem-points"><article><h4>Panic</h4><p>Alarming posts spread before anyone checks them.</p></article><article><h4>Confusion</h4><p>Old or out-of-context notices look like new ones.</p></article><article><h4>Unsafe choices</h4><p>People act on advice that did not come from an official source.</p></article></div></section>
+      <div class="section-heading"><p class="eyebrow">OBJECTIVES</p><h3>What TAMA RAW? sets out to do</h3></div>
+      <div class="objectives-grid"><article><b>1</b><h4>Easy to use</h4><p>A simple website where anyone can submit a disaster-related link or claim for checking.</p></article><article><b>2</b><h4>Source-based checking</h4><p>Compare submitted information with official announcements and credible news reports.</p></article><article><b>3</b><h4>Clear results</h4><p>Show a plain verdict: verified, false, misleading or unverified, based on the evidence found.</p></article><article><b>4</b><h4>Show the evidence</h4><p>Display supporting information and source references so you can see why we reached a verdict.</p></article><article><b>5</b><h4>Promote awareness</h4><p>Encourage people to verify before sharing, and to recognize common disaster misinformation.</p></article><article><b>6</b><h4>Safer decisions</h4><p>Point people to disaster information and emergency resources from official agencies.</p></article></div>
+      <p class="eyebrow how-check-eyebrow">HOW A CHECK WORKS</p><h3 class="section-title">Three possible results</h3><p class="section-lede">We read the claim, cross-check it with trusted government, news and reliable sources, then show the verdict with the evidence behind it. Each verdict has its own label and symbol, so it never depends on color alone.</p><div class="verdict-key"><article class="key-supported"><img class="verdict-icon" src="assets/icons/verdict-supported-guide.png" alt=""><div><h4>Supported</h4><p>Official or credible sources confirm the claim.</p></div></article><article class="key-contradicted"><img class="verdict-icon" src="assets/icons/verdict-contradicted-guide.png" alt=""><div><h4>Contradicted</h4><p>Reliable sources contradict the claim.</p></div></article><article class="key-insufficient"><img class="verdict-icon" src="assets/icons/verdict-insufficient-guide.png" alt=""><div><h4>Insufficient Evidence</h4><p>Not enough evidence yet to say either way.</p></div></article></div>
+      <div class="limits-grid"><article class="panel"><h3>What you can do here</h3><ul class="about-feature-list"><li><strong>Submit a claim.</strong> Type a disaster-related statement you came across online.</li><li><strong>Read the verdict.</strong> Get a result with an explanation in plain language.</li><li><strong>Follow the sources.</strong> Open the references used for the check, when available.</li><li><strong>Browse recent checks.</strong> See the latest disaster-related fact-checks.</li><li><strong>Find official resources.</strong> Go to disaster information and emergency contacts, with a focus on the Philippines.</li></ul></article><article class="panel limits-panel"><h3>What to keep in mind</h3><ul class="about-caution-list"><li><strong>Disaster topics only.</strong> It is not built to check every kind of news.</li><li><strong>Depends on sources.</strong> Results rely on what reliable sources are available online.</li><li><strong>Can be wrong.</strong> Unclear claims and developing situations may get incomplete results.</li><li><strong>Not always real-time.</strong> A new advisory may not be picked up right away.</li><li><strong>Not a rescue service.</strong> It does not dispatch help or give evacuation orders.</li></ul></article></div>
+      <div class="safety-footer"><span aria-hidden="true">i</span><div><strong>TAMA RAW? helps you evaluate information. It is not the final authority.</strong><p>For decisions that affect your safety, follow official advisories from PAGASA, PHIVOLCS, NDRRMC, and your local government.</p></div><a class="button button-secondary" href="#emergency">Emergency Resources</a></div>
+    </section>
+  </main>
+
+  <footer class="site-footer"><div class="footer-inner"><div><a class="footer-brand" href="#check">TAMA RAW?</a><p>Before you share, verify. Not a replacement for official advisories from PAGASA, PHIVOLCS, NDRRMC, or your LGU.</p></div><nav aria-label="Footer navigation"><a href="#check">Check a Claim</a><a href="#latest">Latest Checks</a><a href="#disaster">Disaster Information</a><a href="#sources">Sources</a><a href="#about">About</a></nav></div></footer>
+
+</body>
+</html>

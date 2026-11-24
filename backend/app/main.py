@@ -13,6 +13,7 @@ for import_path in (str(REPOSITORY_ROOT), str(APP_DIR)):
         sys.path.insert(0, import_path)
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from api.routes.checker import router
 from backend.app.document_management.registry import (
     DEFAULT_REGISTRY_PATH,
@@ -80,6 +81,21 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "TAMARAW_CORS_ORIGINS",
+        "http://127.0.0.1:5500,http://localhost:5500",
+    ).split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["POST", "OPTIONS"],
+    allow_headers=["Content-Type"],
+)
 app.include_router(router, prefix="/api")
 
 

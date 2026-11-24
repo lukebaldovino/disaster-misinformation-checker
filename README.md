@@ -143,6 +143,25 @@ $env:PINECONE_API_KEY="your-pinecone-key"
 uv run uvicorn main:app --app-dir backend/app --reload
 ```
 
+### Start the frontend locally
+
+Serve the `frontend` directory through a local HTTP server rather than opening
+`index.html` directly. For example, VS Code Live Server can serve it at
+`http://127.0.0.1:5500`; the frontend then calls the FastAPI endpoint at
+`http://127.0.0.1:8000/api/check`.
+
+FastAPI allows `http://127.0.0.1:5500` and `http://localhost:5500` by default.
+Set `TAMARAW_CORS_ORIGINS` to a comma-separated list when using another
+frontend origin:
+
+```powershell
+$env:TAMARAW_CORS_ORIGINS="http://127.0.0.1:5500,http://localhost:5500"
+```
+
+The frontend does not contain Pinecone, Gemini, or other backend credentials.
+To use another API host during local development, set
+`window.TAMARAW_API_BASE_URL` before loading `app.js`.
+
 Startup jobs and recurring jobs use separate stable IDs, `replace_existing`,
 `max_instances=1`, and source-specific SQLite locks. This prevents duplicate
 reload/startup execution and keeps PAGASA/PHIVOLCS failures independent.
