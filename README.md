@@ -157,10 +157,39 @@ frontend origin:
 ```powershell
 $env:TAMARAW_CORS_ORIGINS="http://127.0.0.1:5500,http://localhost:5500"
 ```
+to run frontend:
+```powershell
+cd frontend
+uv run python -m http.server 5500
+```
+to run backend:
+```powershell
+$env:PINECONE_API_KEY="your-pinecone-key"
+$env:GEMINI_API_KEY="your-gemini-key"
 
+uv run uvicorn main:app --app-dir backend/app --reload
+```
 The frontend does not contain Pinecone, Gemini, or other backend credentials.
 To use another API host during local development, set
 `window.TAMARAW_API_BASE_URL` before loading `app.js`.
+
+### Live web evidence for claim checks
+
+Set `TAVILY_API_KEY` in the repository-root `.env` file to enable Tavily Search.
+Use [`.env.example`](.env.example) as a template; never commit `.env` or put
+the key in frontend code. The key is read by the backend only.
+
+Each `/api/check` request runs the Tavily basic search (up to five results) in
+parallel with Pinecone retrieval. Searches are localized to the Philippines and
+prefer PAGASA, PHIVOLCS, NDRRMC, OCD, DOST, and government domains without
+excluding reputable news or other sources. Only Tavily's search-result content
+is used; pages are not crawled, and live results are not added to Pinecone or
+the document registry.
+
+Live results are marked separately from indexed evidence in the response.
+Tavily failures, including a missing or invalid key, do not block Pinecone
+evidence; Pinecone failures do not block live evidence. If neither source
+provides usable evidence, the endpoint returns `INSUFFICIENT_EVIDENCE`.
 
 Startup jobs and recurring jobs use separate stable IDs, `replace_existing`,
 `max_instances=1`, and source-specific SQLite locks. This prevents duplicate

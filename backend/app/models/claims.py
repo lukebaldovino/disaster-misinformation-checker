@@ -26,6 +26,10 @@ class EvidenceItem(BaseModel):
     date: str | None = None
     url: str | None = None
     page: int | None = None
+    source_type: Literal["indexed", "live_web"] = Field(
+        default="indexed",
+        serialization_alias="sourceType",
+    )
 
 
 class GeminiAssessment(BaseModel):

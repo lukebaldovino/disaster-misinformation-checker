@@ -1,0 +1,89 @@
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+APP_DIR = Path(__file__).resolve().parents[1]
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+from services.tavily_search import TavilySearchError, search_live_web
+
+
+class TavilySearchTests(unittest.TestCase):
+    @patch.dict(os.environ, {"TAVILY_API_KEY": "test-key"})
+    @patch("services.tavily_search.TavilyClient")
+    def test_normalizes_search_results_and_prefers_reputable_domains(
+        self, client_class
+    ) -> None:
+        client_class.return_value.search.return_value = {
+            "results": [
+                {
+                    "title": "Latest advisory",
+                    "url": "https://www.pagasa.dost.gov.ph/advisory",
+                    "content": "A sample weather advisory.",
+                    "published_date": "2026-11-25",
+                    "score": 0.91,
+                }
+            ]
+        }
+
+        evidence = search_live_web("A storm is approaching the Philippines")
+
+        self.assertEqual(len(evidence), 1)
+        item = evidence[0]
+        self.assertEqual(item.source_type, "live_web")
+        self.assertEqual(item.title, "Latest advisory")
+        self.assertEqual(item.source, "www.pagasa.dost.gov.ph")
+        self.assertEqual(item.text, "A sample weather advisory.")
+        self.assertEqual(item.date, "2026-11-25")
+        self.assertEqual(item.score, 0.91)
+        client_class.return_value.search.assert_called_once()
+        search_kwargs = client_class.return_value.search.call_args.kwargs
+        self.assertEqual(search_kwargs["search_depth"], "basic")
+        self.assertEqual(search_kwargs["max_results"], 5)
+        self.assertEqual(search_kwargs["timeout"], 10)
+        self.assertEqual(search_kwargs["include_domains_mode"], "prefer")
+        self.assertIn("phivolcs.dost.gov.ph", search_kwargs["include_domains"])
+
+    @patch.dict(os.environ, {"TAVILY_API_KEY": ""})
+    @patch("services.tavily_search.TavilyClient")
+    def test_missing_api_key_raises_safe_error(self, client_class) -> None:
+        with self.assertRaisesRegex(TavilySearchError, "not configured"):
+            search_live_web("Test claim")
+        client_class.assert_not_called()
+
+    @patch.dict(os.environ, {"TAVILY_API_KEY": "test-key"})
+    @patch("services.tavily_search.TavilyClient")
+    def test_sdk_errors_do_not_expose_exception_details(self, client_class) -> None:
+        client_class.side_effect = RuntimeError("request contained test-key")
+
+        with self.assertRaises(TavilySearchError) as error:
+            search_live_web("Test claim")
+
+        self.assertNotIn("test-key", str(error.exception))
+
+    @patch.dict(os.environ, {"TAVILY_API_KEY": "test-key"})
+    @patch("services.tavily_search.TavilyClient")
+    def test_malformed_response_raises_safe_error(self, client_class) -> None:
+        client_class.return_value.search.return_value = {"items": []}
+
+        with self.assertRaisesRegex(TavilySearchError, "malformed"):
+            search_live_web("Test claim")
+
+    @patch.dict(os.environ, {"TAVILY_API_KEY": "test-key"})
+    @patch("services.tavily_search.TavilyClient")
+    def test_empty_results_and_unsafe_urls_are_not_evidence(self, client_class) -> None:
+        client_class.return_value.search.return_value = {
+            "results": [
+                {"title": "Unsafe", "url": "javascript:alert(1)", "content": "Text"},
+                {"title": "No content", "url": "https://example.com"},
+            ]
+        }
+
+        self.assertEqual(search_live_web("Test claim"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
