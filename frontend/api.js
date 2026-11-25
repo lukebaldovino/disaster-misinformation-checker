@@ -22,19 +22,39 @@ function getErrorMessage(payload, status) {
   return 'The claim could not be checked right now. Please try again.';
 }
 
+function isStringArray(value) {
+  return Array.isArray(value) && value.every(item => typeof item === 'string');
+}
+
 function validateAssessment(payload) {
   const validVerdicts = ['SUPPORTED', 'CONTRADICTED', 'INSUFFICIENT_EVIDENCE'];
-  const validEvidence = payload && Array.isArray(payload.evidence)
-    && payload.evidence.every(item => item
+  const validSources = payload && Array.isArray(payload.sources)
+    && payload.sources.every(item => item
       && typeof item === 'object'
-      && typeof item.text === 'string'
-      && item.text.trim().length > 0);
+      && typeof item.title === 'string'
+      && typeof item.subtitle === 'string'
+      && typeof item.source_type_label === 'string');
+
+  const validComparison = payload
+    && payload.comparison
+    && typeof payload.comparison === 'object'
+    && isStringArray(payload.comparison.claim_points)
+    && isStringArray(payload.comparison.source_points);
+
+  const validStrength = payload
+    && payload.evidence_strength
+    && typeof payload.evidence_strength === 'object'
+    && typeof payload.evidence_strength.bars === 'number'
+    && typeof payload.evidence_strength.summary === 'string';
 
   if (!payload || typeof payload !== 'object'
       || typeof payload.claim !== 'string'
       || !validVerdicts.includes(payload.verdict)
+      || typeof payload.verdict_summary !== 'string'
       || typeof payload.explanation !== 'string'
-      || !validEvidence) {
+      || !validComparison
+      || !validStrength
+      || !validSources) {
     throw new ApiError('The backend returned an unexpected response.');
   }
   return payload;

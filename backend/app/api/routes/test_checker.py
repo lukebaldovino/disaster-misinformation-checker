@@ -12,7 +12,52 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from api.routes import checker
-from models.claims import ClaimAssessment, ClaimRequest, EvidenceItem
+from models.claims import (
+    ClaimAssessment,
+    ClaimComparison,
+    ClaimRequest,
+    EvidenceItem,
+    EvidenceStrength,
+    SourceCitation,
+)
+
+
+def _sample_assessment(sources: list[SourceCitation] | None = None) -> ClaimAssessment:
+    source_list = sources if sources is not None else [
+        SourceCitation(
+            id="S1",
+            title="Live advisory",
+            source_name="PAGASA",
+            domain="pagasa.dost.gov.ph",
+            url="https://www.pagasa.dost.gov.ph/advisory",
+            source_type="official_agency",
+            source_type_label="Official",
+            subtitle="Official weather advisory · pagasa.dost.gov.ph",
+            is_official=True,
+            origin="tavily",
+            relevance="high",
+            stance="supports",
+        )
+    ]
+    return ClaimAssessment(
+        claim="Test claim",
+        verdict="SUPPORTED",
+        verdict_summary="Official advisories confirm this claim.",
+        explanation="PAGASA's advisory matches the submitted claim.",
+        comparison=ClaimComparison(
+            claim_points=["Storm signal raised"],
+            source_points=["PAGASA issued matching advisory"],
+        ),
+        evidence_strength=EvidenceStrength(
+            level="MODERATE",
+            label="Moderate",
+            bars=3,
+            source_count=len(source_list),
+            independent_source_count=len(source_list),
+            summary=f"Moderate · {len(source_list)} {'source' if len(source_list) == 1 else 'sources'}",
+        ),
+        sources=source_list,
+    )
 
 
 class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
@@ -25,16 +70,11 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
             EvidenceItem(
                 text="Live search snippet",
                 title="Live advisory",
-                url="https://example.com/advisory",
+                url="https://www.pagasa.dost.gov.ph/advisory",
                 source_type="live_web",
             )
         ]
-        assessment = ClaimAssessment(
-            claim="Test claim",
-            verdict="SUPPORTED",
-            explanation="Evidence was available.",
-            evidence=live_evidence,
-        )
+        assessment = _sample_assessment()
 
         def retrieve_indexed(claim):
             barrier.wait(timeout=2)
@@ -62,12 +102,7 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
         live_evidence = [
             EvidenceItem(text="Live content", source_type="live_web")
         ]
-        assessment = ClaimAssessment(
-            claim="Test claim",
-            verdict="INSUFFICIENT_EVIDENCE",
-            explanation="Only live content was available.",
-            evidence=live_evidence,
-        )
+        assessment = _sample_assessment([])
 
         with (
             patch.object(
@@ -91,12 +126,7 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
         indexed_matches = [
             {"metadata": {"text": "Indexed bulletin", "source": "PAGASA"}}
         ]
-        assessment = ClaimAssessment(
-            claim="Test claim",
-            verdict="INSUFFICIENT_EVIDENCE",
-            explanation="Only indexed content was available.",
-            evidence=[],
-        )
+        assessment = _sample_assessment([])
 
         with (
             patch.object(
@@ -136,26 +166,24 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
             result = await checker.check_claim(ClaimRequest(claim="Test claim"))
 
         self.assertEqual(result.verdict, "INSUFFICIENT_EVIDENCE")
-        self.assertEqual(result.evidence, [])
+        self.assertEqual(result.sources, [])
+        self.assertEqual(result.evidence_strength.level, "NONE")
+        self.assertEqual(result.evidence_strength.bars, 0)
 
-    def test_api_response_preserves_fields_and_serializes_evidence_source_type(self) -> None:
+    def test_api_response_returns_citation_metadata_without_raw_text(self) -> None:
         app = FastAPI()
         app.include_router(checker.router, prefix="/api")
         indexed_matches = [
             {"metadata": {"text": "Indexed bulletin", "source": "PAGASA"}}
         ]
         live_evidence = [
-            EvidenceItem(text="Live snippet", source_type="live_web")
+            EvidenceItem(
+                text="Live snippet",
+                url="https://www.pagasa.dost.gov.ph/advisory",
+                source_type="live_web",
+            )
         ]
-        assessment = ClaimAssessment(
-            claim="Test claim",
-            verdict="SUPPORTED",
-            explanation="Evidence was available.",
-            evidence=[
-                EvidenceItem(text="Indexed bulletin"),
-                *live_evidence,
-            ],
-        )
+        assessment = _sample_assessment()
 
         with (
             patch.object(
@@ -172,10 +200,21 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
         payload = response.json()
         self.assertEqual(
             set(payload),
-            {"claim", "verdict", "explanation", "evidence"},
+            {
+                "claim",
+                "verdict",
+                "verdict_summary",
+                "explanation",
+                "comparison",
+                "evidence_strength",
+                "sources",
+            },
         )
-        self.assertEqual(payload["evidence"][0]["sourceType"], "indexed")
-        self.assertEqual(payload["evidence"][1]["sourceType"], "live_web")
+        source = payload["sources"][0]
+        self.assertNotIn("text", source)
+        self.assertNotIn("page", source)
+        self.assertNotIn("score", source)
+        self.assertEqual(source["source_type_label"], "Official")
 
 
 if __name__ == "__main__":
