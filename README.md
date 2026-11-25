@@ -157,7 +157,18 @@ frontend origin:
 ```powershell
 $env:TAMARAW_CORS_ORIGINS="http://127.0.0.1:5500,http://localhost:5500"
 ```
+to run frontend:
+```powershell
+cd frontend
+uv run python -m http.server 5500
+```
+to run backend:
+```powershell
+$env:PINECONE_API_KEY="your-pinecone-key"
+$env:GEMINI_API_KEY="your-gemini-key"
 
+uv run uvicorn main:app --app-dir backend/app --reload
+```
 The frontend does not contain Pinecone, Gemini, or other backend credentials.
 To use another API host during local development, set
 `window.TAMARAW_API_BASE_URL` before loading `app.js`.
