@@ -638,16 +638,38 @@ img { max-width: 100%; }
 .verdict-guide > a { display: inline-block; margin: 7px 0 0 11px; font-size: 12px; font-weight: 900; text-decoration: none; }
 .loading-overlay { position: fixed; z-index: 60; inset: 0; display: grid; place-items: center; padding: 24px; background: rgb(240 245 246 / 88%); backdrop-filter: blur(3px); }
 .loading-card { width: min(100%, 790px); padding: 38px 42px 34px; border: 1px solid var(--line); border-radius: 20px; background: white; box-shadow: 0 16px 40px rgb(15 54 70 / 12%); }
-.loading-badge { display: inline-flex; min-height: 40px; align-items: center; padding: 5px 21px; border-radius: 999px; background: #e2f2fb; color: #075a78; font-size: 14px; font-weight: 900; text-transform: uppercase; }
-.loading-card h2 { margin: 22px 0 19px; color: #234962; font-size: 34px; letter-spacing: .03em; }
-.loading-progress { height: 9px; overflow: hidden; border-radius: 999px; background: #e4e4e4; }
-.loading-progress span { display: block; width: 12%; height: 100%; border-radius: inherit; background: var(--coral); animation: loading-progress 1.8s ease-out forwards; }
-@keyframes loading-progress { 0% { width: 12%; } 55% { width: 62%; } 100% { width: 94%; } }
-.loading-steps { display: grid; gap: 19px; margin: 32px 0 0; padding: 0; list-style: none; color: #58748a; font-size: 15px; font-weight: 800; }
-.loading-steps li { display: flex; align-items: center; gap: 15px; }
-.loading-steps li > span { display: grid; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border: 3px solid #e4e4e4; border-radius: 50%; color: white; }
-.loading-steps li.complete > span { border-color: #25875d; background: #25875d; }
-.loading-steps li.complete > span svg { display: block; width: 16px; height: 16px; fill: none; stroke: white; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.loading-badge { display: inline-flex; min-height: 40px; align-items: center; padding: 5px 21px; border-radius: 999px; background: #e2f2fb; color: #075a78; font-size: 14px; font-weight: 900; text-transform: uppercase; transition: background .2s ease, color .2s ease; }
+.loading-badge.is-complete { background: var(--green-soft); color: var(--green); }
+.loading-badge.is-failed { background: var(--red-soft); color: var(--red); }
+.loading-card h2 { margin: 22px 0 8px; color: #234962; font-size: 34px; letter-spacing: .03em; }
+.loading-status { margin: 0 0 18px; min-height: 22px; color: var(--muted); font-size: 14px; font-weight: 700; }
+.loading-status.is-complete { color: var(--green); }
+.loading-status.is-failed { color: var(--red); }
+.loading-progress { position: relative; height: 9px; overflow: hidden; border-radius: 999px; background: #e4e4e4; }
+.loading-progress span { display: block; width: 38%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, rgb(234 105 68 / 35%), var(--coral), rgb(234 105 68 / 35%)); }
+.loading-progress.is-loading span { animation: loading-shimmer 1.35s ease-in-out infinite; }
+.loading-progress.is-complete span { width: 100%; background: var(--green); animation: none; transform: none; transition: width .25s ease, background .2s ease; }
+.loading-progress.is-failed span { width: 100%; background: var(--red); animation: none; transform: none; }
+@keyframes loading-shimmer { 0% { transform: translateX(-110%); } 100% { transform: translateX(280%); } }
+@keyframes step-spin { to { transform: rotate(360deg); } }
+.loading-steps { display: grid; gap: 18px; margin: 28px 0 0; padding: 0; list-style: none; }
+.loading-steps li { display: flex; align-items: flex-start; gap: 15px; transition: opacity .2s ease; }
+.loading-steps li[data-state="pending"] { opacity: .72; }
+.loading-steps li > .step-marker { display: grid; flex: 0 0 34px; width: 34px; height: 34px; margin-top: 2px; place-items: center; border: 3px solid #d7dfe4; border-radius: 50%; background: white; color: white; transition: border-color .2s ease, background .2s ease; }
+.loading-steps li.is-active > .step-marker { border-color: var(--coral); border-top-color: transparent; background: #fff6f3; animation: step-spin .85s linear infinite; }
+.loading-steps li.complete > .step-marker { border-color: #25875d; background: #25875d; animation: none; }
+.loading-steps li.failed > .step-marker { border-color: var(--red); background: var(--red); animation: none; }
+.loading-steps li > .step-marker svg { display: block; width: 16px; height: 16px; fill: none; stroke: white; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.step-copy { display: grid; gap: 2px; min-width: 0; }
+.step-title { color: #476478; font-size: 15px; font-weight: 800; line-height: 1.35; }
+.step-detail { color: #6a8292; font-size: 13px; line-height: 1.4; }
+.loading-steps li.is-active .step-title { color: var(--ink); }
+.loading-steps li.is-active .step-detail { color: var(--blue); font-weight: 700; }
+.loading-steps li.complete .step-title { color: #176844; }
+.loading-steps li.failed .step-title,
+.loading-steps li.failed .step-detail { color: var(--red); }
+.loading-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; padding-top: 20px; border-top: 1px solid #e6ecef; }
+.loading-actions .button { min-height: 44px; }
 
 @media (max-width: 760px) {
   .result-view { width: min(100% - 32px, 1450px); padding-top: 11px; padding-bottom: 38px; }
@@ -694,10 +716,15 @@ img { max-width: 100%; }
   .loading-overlay { padding: 16px; }
   .loading-card { padding: 25px 21px; border-radius: 17px; }
   .loading-badge { min-height: 34px; font-size: 12px; }
-  .loading-card h2 { margin: 17px 0 14px; font-size: 25px; }
-  .loading-steps { gap: 15px; margin-top: 24px; font-size: 12px; line-height: 1.35; }
+  .loading-card h2 { margin: 17px 0 6px; font-size: 25px; }
+  .loading-status { margin-bottom: 14px; font-size: 12px; }
+  .loading-steps { gap: 14px; margin-top: 22px; }
   .loading-steps li { gap: 10px; }
-  .loading-steps li > span { flex-basis: 29px; width: 29px; height: 29px; }
+  .loading-steps li > .step-marker { flex-basis: 29px; width: 29px; height: 29px; }
+  .step-title { font-size: 13px; }
+  .step-detail { font-size: 11px; }
+  .loading-actions { margin-top: 20px; padding-top: 16px; }
+  .loading-actions .button { flex: 1 1 100%; }
 }
 
 @media (max-width: 1100px) and (min-width: 761px) {

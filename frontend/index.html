@@ -83,12 +83,46 @@
         </div>
       </section>
 
-      <div class="loading-overlay" id="loading-overlay" role="status" aria-live="polite" hidden>
-        <section class="loading-card" aria-labelledby="loading-title">
-          <span class="loading-badge">Loading State</span>
+      <div class="loading-overlay" id="loading-overlay" role="dialog" aria-modal="true" aria-labelledby="loading-title" aria-describedby="loading-status" hidden>
+        <section class="loading-card" id="loading-card">
+          <span class="loading-badge" id="loading-badge">Verifying Claim</span>
           <h2 id="loading-title">Checking your claim...</h2>
-          <div class="loading-progress" role="progressbar" aria-label="Checking your claim" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62"><span></span></div>
-          <ol class="loading-steps"><li class="complete"><span aria-hidden="true"><svg viewBox="0 0 18 18"><path d="m3.5 9.5 3.2 3.2 7.8-8"/></svg></span>Reading the claim and its context</li><li class="complete"><span aria-hidden="true"><svg viewBox="0 0 18 18"><path d="m3.5 9.5 3.2 3.2 7.8-8"/></svg></span>Cross-checking PAGASA, PHIVOLCS, NDRRMC and news</li><li><span aria-hidden="true"></span>Preparing the verdict and evidence</li></ol>
+          <p class="loading-status" id="loading-status" role="status" aria-live="polite">Starting verification workflow...</p>
+          <div class="loading-progress is-loading" id="loading-progress" aria-hidden="true"><span></span></div>
+          <ol class="loading-steps" id="loading-steps">
+            <li data-stage="reading_claim" data-state="pending">
+              <span class="step-marker" aria-hidden="true"></span>
+              <div class="step-copy">
+                <strong class="step-title">Reading claim</strong>
+                <small class="step-detail">Receiving and validating the submitted claim</small>
+              </div>
+            </li>
+            <li data-stage="gathering_evidence" data-state="pending">
+              <span class="step-marker" aria-hidden="true"></span>
+              <div class="step-copy">
+                <strong class="step-title">Gathering evidence</strong>
+                <small class="step-detail">Searching PAGASA, PHIVOLCS, NDRRMC, and live web sources</small>
+              </div>
+            </li>
+            <li data-stage="analyzing_evidence" data-state="pending">
+              <span class="step-marker" aria-hidden="true"></span>
+              <div class="step-copy">
+                <strong class="step-title">Analyzing evidence</strong>
+                <small class="step-detail">Evaluating retrieved sources with Gemini AI</small>
+              </div>
+            </li>
+            <li data-stage="preparing_verdict" data-state="pending">
+              <span class="step-marker" aria-hidden="true"></span>
+              <div class="step-copy">
+                <strong class="step-title">Preparing verdict</strong>
+                <small class="step-detail">Formatting verdict, comparison, and supporting evidence</small>
+              </div>
+            </li>
+          </ol>
+          <div class="loading-actions" id="loading-actions" hidden>
+            <button class="button button-primary" id="loading-retry" type="button">Try again</button>
+            <button class="button button-secondary" id="loading-cancel" type="button">Cancel / Edit claim</button>
+          </div>
         </section>
       </div>
 

@@ -5,10 +5,11 @@ export const API_BASE_URL = (
 ).replace(/\/+$/, '');
 
 export class ApiError extends Error {
-  constructor(message, status = 0) {
+  constructor(message, status = 0, stage = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.stage = stage;
   }
 }
 
@@ -18,6 +19,9 @@ function getErrorMessage(payload, status) {
   }
   if (status === 422) {
     return 'Please enter a valid disaster-related claim.';
+  }
+  if (status === 503) {
+    return 'The AI verification service is temporarily busy. Please try again in a moment.';
   }
   return 'The claim could not be checked right now. Please try again.';
 }
@@ -87,4 +91,121 @@ export async function checkClaim(claim) {
     throw new ApiError(getErrorMessage(payload, response.status), response.status);
   }
   return validateAssessment(payload);
+}
+
+function parseSseBlock(block) {
+  const lines = block.replace(/\r\n/g, '\n').split('\n');
+  let eventName = 'message';
+  const dataLines = [];
+
+  for (const line of lines) {
+    if (!line || line.startsWith(':')) {
+      continue;
+    }
+    if (line.startsWith('event:')) {
+      eventName = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trimStart());
+    }
+  }
+
+  if (!dataLines.length) {
+    return null;
+  }
+
+  try {
+    return {
+      event: eventName,
+      data: JSON.parse(dataLines.join('\n')),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function checkClaimStream(claim, { onStage, signal } = {}) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/check/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify({ claim }),
+      signal,
+    });
+  } catch (error) {
+    if (error && error.name === 'AbortError') {
+      throw error;
+    }
+    throw new ApiError(
+      'Unable to reach the checker. Make sure the FastAPI server is running.',
+    );
+  }
+
+  if (!response.ok) {
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    throw new ApiError(getErrorMessage(payload, response.status), response.status);
+  }
+
+  if (!response.body) {
+    throw new ApiError('The server did not return a readable verification stream.', response.status);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+  let finalAssessment = null;
+
+  const handleParsed = parsed => {
+    if (!parsed) {
+      return;
+    }
+    if (parsed.event === 'stage') {
+      if (typeof onStage === 'function') {
+        onStage(parsed.data);
+      }
+      return;
+    }
+    if (parsed.event === 'result') {
+      finalAssessment = validateAssessment(parsed.data);
+      return;
+    }
+    if (parsed.event === 'error') {
+      const status = typeof parsed.data?.status_code === 'number' ? parsed.data.status_code : 502;
+      const stage = typeof parsed.data?.stage === 'string' ? parsed.data.stage : null;
+      throw new ApiError(getErrorMessage(parsed.data, status), status, stage);
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) {
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    let separatorIndex = buffer.indexOf('\n\n');
+    while (separatorIndex !== -1) {
+      const block = buffer.slice(0, separatorIndex);
+      buffer = buffer.slice(separatorIndex + 2);
+      handleParsed(parseSseBlock(block));
+      separatorIndex = buffer.indexOf('\n\n');
+    }
+  }
+
+  buffer += decoder.decode().replace(/\r\n/g, '\n');
+  if (buffer.trim()) {
+    handleParsed(parseSseBlock(buffer));
+  }
+
+  if (!finalAssessment) {
+    throw new ApiError('Verification ended before a verdict was received.');
+  }
+  return finalAssessment;
 }
