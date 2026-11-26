@@ -11,8 +11,15 @@ APP_DIR = Path(__file__).resolve().parents[1]
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+from google.genai import errors
+
 from models.claims import EvidenceItem
-from services.llm import _build_prompt, _to_evidence_item, assess_claim
+from services.llm import (
+    GeminiAssessmentError,
+    _build_prompt,
+    _to_evidence_item,
+    assess_claim,
+)
 from services.source_classifier import prepare_merged_sources
 from services.temporal import MANILA_TZ
 
@@ -183,6 +190,123 @@ class LiveEvidencePromptTests(unittest.TestCase):
         config = client_class.return_value.models.generate_content.call_args.kwargs["config"]
         self.assertEqual(config.temperature, 0.0)
         self.assertEqual(config.seed, 42)
+
+    @patch.dict(
+        os.environ,
+        {
+            "GEMINI_API_KEY": "test-key",
+            "TAMARAW_GEMINI_MAX_ATTEMPTS": "3",
+            "TAMARAW_GEMINI_RETRY_DELAY_SECONDS": "0",
+        },
+    )
+    @patch("services.llm.genai.Client")
+    def test_503_retries_emit_status_and_succeed(self, client_class) -> None:
+        fixed_now = datetime(2026, 11, 26, 10, 0, tzinfo=MANILA_TZ)
+        live = EvidenceItem(
+            text="PAGASA issued a rainfall advisory today.",
+            title="Rainfall Advisory",
+            date="2026-11-26",
+            url="https://www.pagasa.dost.gov.ph/rainfall",
+            source_type="live_web",
+        )
+        success_response = SimpleNamespace(
+            text=json.dumps(
+                {
+                    "verdict": "SUPPORTED",
+                    "verdict_summary": "PAGASA confirms the rainfall advisory.",
+                    "explanation": "Official advisory confirms heavy rain.",
+                    "claim_points": ["Heavy rain advisory issued"],
+                    "source_points": ["PAGASA issued rainfall advisory"],
+                    "source_assessments": [
+                        {"id": "S1", "relevance": "high", "stance": "supports"}
+                    ],
+                }
+            )
+        )
+        client_class.return_value.models.generate_content.side_effect = [
+            errors.ServerError(503, {"error": {"message": "Service Unavailable"}}, None),
+            errors.ServerError(503, {"error": {"message": "Service Unavailable"}}, None),
+            success_response,
+        ]
+
+        stages: list[tuple[str, str, str | None]] = []
+        assessment = assess_claim(
+            "PAGASA issued a rainfall advisory today.",
+            [],
+            live_evidence=[live],
+            now=fixed_now,
+            on_stage=lambda stage, status, detail: stages.append((stage, status, detail)),
+        )
+
+        self.assertEqual(assessment.verdict, "SUPPORTED")
+        self.assertEqual(client_class.return_value.models.generate_content.call_count, 3)
+        self.assertIn(
+            ("analyzing_evidence", "in_progress", "Gemini AI service is busy (503). Retrying attempt 2 of 3..."),
+            stages,
+        )
+        self.assertIn(
+            ("analyzing_evidence", "in_progress", "Gemini AI service is busy (503). Retrying attempt 3 of 3..."),
+            stages,
+        )
+        self.assertEqual(stages[-2][0:2], ("preparing_verdict", "in_progress"))
+        self.assertEqual(stages[-1][0:2], ("preparing_verdict", "completed"))
+
+    @patch.dict(
+        os.environ,
+        {
+            "GEMINI_API_KEY": "test-key",
+            "TAMARAW_GEMINI_MAX_ATTEMPTS": "3",
+            "TAMARAW_GEMINI_RETRY_DELAY_SECONDS": "0",
+        },
+    )
+    @patch("services.llm.genai.Client")
+    def test_503_exhausted_raises_retryable_error_and_marks_stage_failed(self, client_class) -> None:
+        fixed_now = datetime(2026, 11, 26, 10, 0, tzinfo=MANILA_TZ)
+        live = EvidenceItem(
+            text="PAGASA advisory text.",
+            title="Advisory",
+            date="2026-11-26",
+            url="https://www.pagasa.dost.gov.ph/advisory",
+            source_type="live_web",
+        )
+        client_class.return_value.models.generate_content.side_effect = errors.ServerError(
+            503, {"error": {"message": "Service Unavailable"}}, None
+        )
+
+        stages: list[tuple[str, str, str | None]] = []
+        with self.assertRaises(GeminiAssessmentError) as ctx:
+            assess_claim(
+                "PAGASA advisory today.",
+                [],
+                live_evidence=[live],
+                now=fixed_now,
+                on_stage=lambda stage, status, detail: stages.append((stage, status, detail)),
+            )
+
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertTrue(ctx.exception.retryable)
+        self.assertEqual(client_class.return_value.models.generate_content.call_count, 3)
+        self.assertEqual(stages[-1][0], "analyzing_evidence")
+        self.assertEqual(stages[-1][1], "failed")
+
+    def test_no_evidence_emits_stage_progression_without_calling_gemini(self) -> None:
+        stages: list[tuple[str, str, str | None]] = []
+        assessment = assess_claim(
+            "Unverified claim",
+            [],
+            live_evidence=[],
+            on_stage=lambda stage, status, detail: stages.append((stage, status, detail)),
+        )
+
+        self.assertEqual(assessment.verdict, "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(
+            [(stage, status) for stage, status, _ in stages],
+            [
+                ("analyzing_evidence", "completed"),
+                ("preparing_verdict", "in_progress"),
+                ("preparing_verdict", "completed"),
+            ],
+        )
 
 
 if __name__ == "__main__":

@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -32,6 +33,9 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest"
+DEFAULT_GEMINI_MAX_ATTEMPTS = 3
+DEFAULT_GEMINI_RETRY_DELAY_SECONDS = 1.5
+StageCallback = Callable[[str, str, str | None], None]
 SYSTEM_INSTRUCTION = """You are a disaster misinformation verification assistant for the Philippines (Tama Raw).
 Evaluate the user's claim using ONLY the provided indexed documents and live web search results.
 Do not use outside knowledge as evidence.
@@ -54,6 +58,113 @@ Return only the requested JSON object."""
 
 class GeminiAssessmentError(RuntimeError):
     """Raised when Gemini cannot produce a valid assessment."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        retryable: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retryable = retryable
+
+
+def _emit_stage(
+    on_stage: StageCallback | None,
+    stage: str,
+    status: str,
+    detail: str | None = None,
+) -> None:
+    if on_stage is not None:
+        on_stage(stage, status, detail)
+
+
+def _gemini_max_attempts() -> int:
+    raw = os.getenv("TAMARAW_GEMINI_MAX_ATTEMPTS", str(DEFAULT_GEMINI_MAX_ATTEMPTS))
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return DEFAULT_GEMINI_MAX_ATTEMPTS
+
+
+def _gemini_retry_base_delay() -> float:
+    raw = os.getenv(
+        "TAMARAW_GEMINI_RETRY_DELAY_SECONDS",
+        str(DEFAULT_GEMINI_RETRY_DELAY_SECONDS),
+    )
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return DEFAULT_GEMINI_RETRY_DELAY_SECONDS
+
+
+def _is_retryable_gemini_error(exc: errors.APIError) -> bool:
+    code = getattr(exc, "code", None)
+    if isinstance(exc, errors.ServerError):
+        return True
+    return code in {429, 500, 502, 503, 504}
+
+
+def _generate_with_retry(
+    client: genai.Client,
+    *,
+    model: str,
+    contents: str,
+    config: types.GenerateContentConfig,
+    on_stage: StageCallback | None = None,
+) -> Any:
+    attempts = _gemini_max_attempts()
+    base_delay = _gemini_retry_base_delay()
+
+    for attempt in range(attempts):
+        try:
+            return client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            )
+        except errors.APIError as exc:
+            code = getattr(exc, "code", None)
+            retryable = _is_retryable_gemini_error(exc)
+            if retryable and attempt + 1 < attempts:
+                if code == 503:
+                    detail = (
+                        f"Gemini AI service is busy (503). "
+                        f"Retrying attempt {attempt + 2} of {attempts}..."
+                    )
+                else:
+                    detail = (
+                        f"Temporary AI service error ({code or type(exc).__name__}). "
+                        f"Retrying attempt {attempt + 2} of {attempts}..."
+                    )
+                logger.warning(
+                    "Gemini API transient error (status=%s, attempt=%s/%s); retrying",
+                    code,
+                    attempt + 1,
+                    attempts,
+                )
+                _emit_stage(on_stage, "analyzing_evidence", "in_progress", detail)
+                sleep_seconds = base_delay * (2**attempt)
+                if sleep_seconds > 0:
+                    jitter = random.uniform(0.0, min(0.35, sleep_seconds * 0.25))
+                    time.sleep(sleep_seconds + jitter)
+                continue
+
+            logger.exception("Gemini API request failed: status=%s", code)
+            if code == 503 or isinstance(exc, errors.ServerError):
+                status_code = code if isinstance(code, int) else 503
+                raise GeminiAssessmentError(
+                    f"The AI verification service is temporarily unavailable ({status_code}). Please try again in a moment.",
+                    status_code=status_code,
+                    retryable=True,
+                ) from exc
+            raise GeminiAssessmentError(
+                "Gemini API request failed",
+                status_code=code if isinstance(code, int) else None,
+                retryable=retryable,
+            ) from exc
 
 
 def _metadata_value(metadata: Mapping[str, Any], key: str) -> Any:
@@ -320,6 +431,7 @@ def assess_claim(
     model: str | None = None,
     temporal_profile: ClaimTemporalProfile | None = None,
     now: datetime | None = None,
+    on_stage: StageCallback | None = None,
 ) -> ClaimAssessment:
     """Assess a claim with Gemini using indexed and live evidence."""
     model = model or os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
@@ -333,7 +445,19 @@ def assess_claim(
     merged_sources = prepare_merged_sources(evidence, now=profile.manila_now)
 
     if not merged_sources:
-        return ClaimAssessment(
+        _emit_stage(
+            on_stage,
+            "analyzing_evidence",
+            "completed",
+            "No retrieved sources to analyze.",
+        )
+        _emit_stage(
+            on_stage,
+            "preparing_verdict",
+            "in_progress",
+            "Preparing insufficient-evidence verdict...",
+        )
+        result = ClaimAssessment(
             claim=claim,
             verdict="INSUFFICIENT_EVIDENCE",
             verdict_summary="No verified sources were found to confirm or contradict this claim.",
@@ -349,9 +473,25 @@ def assess_claim(
             ),
             sources=[],
         )
+        _emit_stage(on_stage, "preparing_verdict", "completed", "Verdict ready.")
+        return result
+
+    source_noun = "source" if len(merged_sources) == 1 else "sources"
+    _emit_stage(
+        on_stage,
+        "analyzing_evidence",
+        "in_progress",
+        f"Analyzing {len(merged_sources)} {source_noun} with Gemini...",
+    )
 
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
+        _emit_stage(
+            on_stage,
+            "analyzing_evidence",
+            "failed",
+            "GEMINI_API_KEY is not configured.",
+        )
         raise GeminiAssessmentError("GEMINI_API_KEY is not configured")
 
     client = genai.Client(api_key=api_key)
@@ -362,28 +502,39 @@ def assess_claim(
         temperature=0.0,
         seed=42,
     )
+    prompt = _build_prompt(claim, merged_sources, profile)
     try:
-        for attempt in range(2):
-            try:
-                response = client.models.generate_content(
-                    model=model,
-                    contents=_build_prompt(claim, merged_sources, profile),
-                    config=config,
-                )
-                break
-            except errors.ServerError:
-                if attempt == 1:
-                    raise
-                time.sleep(1)
-    except errors.APIError as exc:
-        logger.exception("Gemini API request failed: status=%s", exc.code)
-        raise GeminiAssessmentError("Gemini API request failed") from exc
+        response = _generate_with_retry(
+            client,
+            model=model,
+            contents=prompt,
+            config=config,
+            on_stage=on_stage,
+        )
+    except GeminiAssessmentError as exc:
+        _emit_stage(on_stage, "analyzing_evidence", "failed", str(exc))
+        raise
 
     response_text = getattr(response, "text", None)
     if not isinstance(response_text, str) or not response_text.strip():
-        raise GeminiAssessmentError("Gemini returned an empty response")
+        message = "Gemini returned an empty response"
+        _emit_stage(on_stage, "analyzing_evidence", "failed", message)
+        raise GeminiAssessmentError(message, retryable=True)
 
-    assessment = _parse_assessment(response_text)
+    _emit_stage(on_stage, "analyzing_evidence", "completed", "Evidence analysis complete.")
+    _emit_stage(
+        on_stage,
+        "preparing_verdict",
+        "in_progress",
+        "Validating verdict and preparing citations...",
+    )
+
+    try:
+        assessment = _parse_assessment(response_text)
+    except GeminiAssessmentError as exc:
+        _emit_stage(on_stage, "preparing_verdict", "failed", str(exc))
+        raise
+
     verdict_summary = " ".join(assessment.verdict_summary.split()).strip()
     explanation = " ".join(assessment.explanation.split()).strip()
     claim_points = _clean_points(assessment.claim_points)
@@ -411,7 +562,7 @@ def assess_claim(
             verdict = "INSUFFICIENT_EVIDENCE"
             verdict_summary = "Retrieved sources did not directly address this claim."
 
-    return ClaimAssessment(
+    result = ClaimAssessment(
         claim=claim,
         verdict=verdict,
         verdict_summary=verdict_summary,
@@ -423,3 +574,5 @@ def assess_claim(
         evidence_strength=strength,
         sources=citations,
     )
+    _emit_stage(on_stage, "preparing_verdict", "completed", "Verdict and evidence ready.")
+    return result
