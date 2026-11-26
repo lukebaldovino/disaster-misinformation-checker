@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import unittest
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -13,6 +14,7 @@ if str(APP_DIR) not in sys.path:
 from models.claims import EvidenceItem
 from services.llm import _build_prompt, _to_evidence_item, assess_claim
 from services.source_classifier import prepare_merged_sources
+from services.temporal import MANILA_TZ
 
 
 class LiveEvidencePromptTests(unittest.TestCase):
@@ -49,9 +51,11 @@ class LiveEvidencePromptTests(unittest.TestCase):
     @patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"})
     @patch("services.llm.genai.Client")
     def test_assessment_sends_text_to_gemini_and_returns_citation_only_sources(self, client_class) -> None:
+        fixed_now = datetime(2026, 11, 26, 10, 0, tzinfo=MANILA_TZ)
         live = EvidenceItem(
             text="Full live search content with user comments that should stay internal.",
             title="Live report",
+            date="2026-11-26",
             url="https://www.rappler.com/nation/weather-update",
             source_type="live_web",
         )
@@ -77,7 +81,7 @@ class LiveEvidencePromptTests(unittest.TestCase):
             )
         )
 
-        assessment = assess_claim("Test claim", [], live_evidence=[live])
+        assessment = assess_claim("Test claim", [], live_evidence=[live], now=fixed_now)
 
         self.assertEqual(assessment.verdict, "SUPPORTED")
         self.assertEqual(assessment.verdict_summary, "News reports align with the claim.")
@@ -131,6 +135,54 @@ class LiveEvidencePromptTests(unittest.TestCase):
         self.assertEqual(assessment.sources, [])
         self.assertEqual(assessment.comparison.source_points, [])
         self.assertEqual(assessment.evidence_strength.level, "NONE")
+
+    @patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"})
+    @patch("services.llm.genai.Client")
+    def test_outdated_or_undated_sources_cannot_support_current_claim(self, client_class) -> None:
+        fixed_now = datetime(2026, 11, 26, 10, 0, tzinfo=MANILA_TZ)
+        old_official = EvidenceItem(
+            text="Classes suspended in Batangas City on August 5, 2026.",
+            title="Batangas City Suspension",
+            date="2026-08-05",
+            url="https://batangascity.gov.ph/suspension-aug",
+            source_type="live_web",
+        )
+        undated_news = EvidenceItem(
+            text="Batangas City suspended classes due to heavy rainfall.",
+            title="Batangas Suspension Update",
+            url="https://www.rappler.com/nation/batangas-suspension",
+            source_type="live_web",
+        )
+        client_class.return_value.models.generate_content.return_value = SimpleNamespace(
+            text=json.dumps(
+                {
+                    "verdict": "SUPPORTED",
+                    "verdict_summary": "Sources confirm suspension.",
+                    "explanation": "Batangas City announced suspension.",
+                    "claim_points": ["Classes suspended in Batangas City today"],
+                    "source_points": ["Suspension notice found"],
+                    "source_assessments": [
+                        {"id": "S1", "relevance": "high", "stance": "supports"},
+                        {"id": "S2", "relevance": "high", "stance": "supports"},
+                    ],
+                }
+            )
+        )
+
+        assessment = assess_claim(
+            "Classes have been suspended in Batangas City due to heavy rainfall today.",
+            [],
+            live_evidence=[old_official, undated_news],
+            now=fixed_now,
+        )
+
+        self.assertEqual(assessment.verdict, "INSUFFICIENT_EVIDENCE")
+        self.assertIn("outdated or lacked verified current dates", assessment.verdict_summary)
+        self.assertEqual(assessment.evidence_strength.level, "WEAK")
+        self.assertTrue(all(src.stance == "neutral_or_context" for src in assessment.sources))
+        config = client_class.return_value.models.generate_content.call_args.kwargs["config"]
+        self.assertEqual(config.temperature, 0.0)
+        self.assertEqual(config.seed, 42)
 
 
 if __name__ == "__main__":

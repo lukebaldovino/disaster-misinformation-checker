@@ -85,6 +85,21 @@ class SQLiteRegistryTests(unittest.TestCase):
                 with self.assertRaisesRegex(Exception, "FOREIGN KEY"):
                     registry.add_chunks(999999, ["orphan"])
 
+    def test_retry_after_failed_version_with_existing_chunks_succeeds(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            writer = FakePinecone()
+            with DocumentRegistry(Path(directory) / "registry.db") as registry:
+                identity, chunks = document("PAGASA", "https://pagasa.gov/retry", "forecast body")
+                manager = IngestionManager(registry, writer)
+                first = manager.ingest(identity, chunks, [[0.1]])
+                # Simulate a version left in FAILED state after chunks were already persisted.
+                registry.mark_failed(first.version_id, "post-index failure")
+
+                retried = manager.ingest(identity, chunks, [[0.1]])
+                self.assertEqual(retried.version_id, first.version_id)
+                self.assertEqual(retried.status, VersionStatus.INDEXED)
+                self.assertEqual(len(registry.vector_ids(first.version_id)), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

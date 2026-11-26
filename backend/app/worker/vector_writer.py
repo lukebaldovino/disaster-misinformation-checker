@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from backend.app.rag.embeddings import embed_chunks
 from backend.app.rag.pdf_ingestion import ReportChunk
@@ -13,11 +14,12 @@ class PineconeVectorWriter:
     def __init__(self, retriever: PineconeRetriever | None = None) -> None:
         self.retriever = retriever
 
-    def _retriever(self, embeddings: Sequence[Sequence[float]]) -> PineconeRetriever:
+    def _retriever(self, embeddings: Sequence[Sequence[float]] = ()) -> PineconeRetriever:
         if self.retriever is None:
-            if not embeddings:
-                raise ValueError("embeddings are required to infer Pinecone dimensions")
-            self.retriever = PineconeRetriever(dimension=len(embeddings[0]))
+            if embeddings:
+                self.retriever = PineconeRetriever(dimension=len(embeddings[0]))
+            else:
+                self.retriever = PineconeRetriever()
         return self.retriever
 
     def upsert_chunks(
@@ -29,5 +31,14 @@ class PineconeVectorWriter:
         return self._retriever(resolved).upsert_chunks(chunks, resolved)
 
     def delete_vectors(self, vector_ids: Sequence[str]) -> None:
-        if self.retriever is not None:
-            self.retriever.delete_vectors(vector_ids)
+        if vector_ids:
+            self._retriever().delete_vectors(vector_ids)
+
+    def update_metadata(
+        self,
+        vector_ids: Sequence[str],
+        set_metadata: Mapping[str, Any],
+    ) -> None:
+        retriever = self._retriever()
+        for vector_id in vector_ids:
+            retriever.update_metadata(vector_id, set_metadata)

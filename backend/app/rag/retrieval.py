@@ -4,9 +4,23 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from pinecone import Pinecone, ServerlessSpec
+
+try:
+    from services.temporal import (
+        ClaimTemporalProfile,
+        analyze_claim_temporality,
+        classify_evidence_freshness,
+    )
+except ImportError:
+    from backend.app.services.temporal import (
+        ClaimTemporalProfile,
+        analyze_claim_temporality,
+        classify_evidence_freshness,
+    )
 
 from .embeddings import DEFAULT_MODEL_NAME, embed_chunks, get_embedding_model
 from .pdf_ingestion import ReportChunk
@@ -82,6 +96,13 @@ def build_vectors(
                             "bulletin_date": chunk.bulletin_date,
                             "language": chunk.language,
                             "source_type": chunk.source_type,
+                            "issued_at": chunk.issued_at,
+                            "published_ts": chunk.published_ts,
+                            "valid_until": chunk.valid_until,
+                            "valid_until_ts": chunk.valid_until_ts,
+                            "temporal_scope": chunk.temporal_scope,
+                            "is_active": chunk.is_active,
+                            "is_test": chunk.is_test,
                         }.items()
                         if value is not None
                     },
@@ -167,6 +188,38 @@ class PineconeRetriever:
         if ids:
             self.index.delete(ids=ids, namespace=self.namespace)
 
+    def update_metadata(self, vector_id: str, set_metadata: Mapping[str, Any]) -> None:
+        """Update metadata fields on an existing vector without re-embedding."""
+        if not vector_id or not set_metadata:
+            return
+        self.index.update(
+            id=vector_id,
+            set_metadata=dict(set_metadata),
+            namespace=self.namespace,
+        )
+
+    def fetch_vectors(self, vector_ids: Sequence[str]) -> dict[str, Any]:
+        """Fetch vectors and metadata by exact IDs."""
+        ids = list(vector_ids)
+        if not ids:
+            return {}
+        response = self.index.fetch(ids=ids, namespace=self.namespace)
+        vectors = response.get("vectors", {}) if isinstance(response, Mapping) else getattr(response, "vectors", {})
+        return dict(vectors or {})
+
+    def list_vector_ids(self, *, prefix: str | None = None) -> list[str]:
+        """List all vector IDs in this retriever's namespace."""
+        kwargs: dict[str, Any] = {"namespace": self.namespace}
+        if prefix:
+            kwargs["prefix"] = prefix
+        collected: list[str] = []
+        for page in self.index.list(**kwargs):
+            if isinstance(page, str):
+                collected.append(page)
+            else:
+                collected.extend(str(item) for item in page)
+        return collected
+
     def replace_source_chunks(
         self,
         chunks: Sequence[ReportChunk],
@@ -242,6 +295,26 @@ class PineconeRetriever:
         return self.query(embedding, top_k=top_k, filter=current_filter)
 
 
+def _default_temporal_filter(temporal_profile: ClaimTemporalProfile) -> dict[str, Any]:
+    """Build a Pinecone metadata filter appropriate for the claim's temporal intent."""
+    base: dict[str, Any] = {"is_test": {"$ne": True}}
+    if temporal_profile.intent != "historical":
+        base["is_active"] = {"$ne": False}
+        base["is_current"] = {"$ne": False}
+        base["temporal_scope"] = {"$ne": "historical"}
+    return base
+
+
+def _freshness_rank(intent: str, freshness_status: str) -> int:
+    if intent == "evergreen":
+        order = {"evergreen": 0, "current": 1, "recent": 2, "undated": 3, "stale": 4}
+    elif intent == "historical":
+        order = {"historical": 0, "stale": 1, "recent": 2, "current": 3, "evergreen": 4, "undated": 5, "expired": 6}
+    else:
+        order = {"current": 0, "recent": 1, "evergreen": 2, "undated": 3}
+    return order.get(freshness_status, 9)
+
+
 def search_similar_chunks(
     claim: str,
     *,
@@ -249,22 +322,29 @@ def search_similar_chunks(
     top_k: int = 3,
     model_name: str = DEFAULT_MODEL_NAME,
     filter: Mapping[str, Any] | None = None,
+    temporal_profile: ClaimTemporalProfile | None = None,
+    now: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """Embed a claim and return its nearest chunks with scores and metadata."""
+    """Embed a claim and return its nearest temporally valid chunks with scores and metadata."""
     if not claim.strip():
         raise ValueError("claim must not be empty")
     if top_k <= 0:
         raise ValueError("top_k must be greater than zero")
 
+    profile = temporal_profile or analyze_claim_temporality(claim, now=now)
+    anchor_now = now or profile.manila_now
+    effective_filter = dict(filter) if filter is not None else _default_temporal_filter(profile)
+    query_top_k = max(top_k * 4, 12) if filter is None else top_k
+
     response = (retriever or PineconeRetriever()).query_text(
         claim,
-        top_k=top_k,
+        top_k=query_top_k,
         model_name=model_name,
-        filter=filter,
+        filter=effective_filter,
     )
     matches = response.get("matches", []) if isinstance(response, Mapping) else response.matches
 
-    results: list[dict[str, Any]] = []
+    candidates: list[tuple[int, float, str, dict[str, Any]]] = []
     for match in matches:
         if isinstance(match, Mapping):
             match_id = match.get("id")
@@ -275,14 +355,40 @@ def search_similar_chunks(
             score = getattr(match, "score", None)
             metadata = getattr(match, "metadata", None) or {}
 
-        results.append(
-            {
-                "id": match_id,
-                "score": float(score) if score is not None else None,
-                "metadata": dict(metadata),
-            }
-        )
-    return results
+        meta_dict = dict(metadata)
+        if filter is None:
+            if meta_dict.get("is_test") is True:
+                continue
+            freshness_status, _, _ = classify_evidence_freshness(
+                date_str=meta_dict.get("published_date") or meta_dict.get("bulletin_date") or meta_dict.get("date"),
+                published_ts=meta_dict.get("published_ts"),
+                valid_until=meta_dict.get("valid_until"),
+                valid_until_ts=meta_dict.get("valid_until_ts"),
+                temporal_scope=meta_dict.get("temporal_scope"),
+                is_current=meta_dict.get("is_current"),
+                url=meta_dict.get("url"),
+                text=meta_dict.get("text"),
+                title=meta_dict.get("title"),
+                now=anchor_now,
+            )
+            if profile.intent == "current_event" and freshness_status in {"expired", "historical", "stale"}:
+                continue
+            if profile.intent == "evergreen" and freshness_status in {"expired", "historical"}:
+                continue
+            rank = _freshness_rank(profile.intent, freshness_status)
+        else:
+            rank = 0
+
+        numeric_score = float(score) if score is not None else 0.0
+        item = {
+            "id": match_id,
+            "score": float(score) if score is not None else None,
+            "metadata": meta_dict,
+        }
+        candidates.append((rank, -round(numeric_score, 4), str(match_id or ""), item))
+
+    candidates.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
+    return [entry[3] for entry in candidates[:top_k]]
 
 
 def index_chunks(

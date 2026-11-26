@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Mapping
+from datetime import datetime
 from math import isfinite
 from typing import Any
 from urllib.parse import urlparse
@@ -13,6 +14,11 @@ from dotenv import load_dotenv
 from tavily import TavilyClient
 
 from models.claims import EvidenceItem
+from services.temporal import (
+    ClaimTemporalProfile,
+    analyze_claim_temporality,
+    classify_evidence_freshness,
+)
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -25,6 +31,10 @@ PREFERRED_DOMAINS = (
     "ndrrmc.gov.ph",
     "ocd.gov.ph",
     "dost.gov.ph",
+    "deped.gov.ph",
+    "pia.gov.ph",
+    "pna.gov.ph",
+    "dilg.gov.ph",
     "gov.ph",
 )
 
@@ -39,7 +49,36 @@ def _as_text(value: Any) -> str | None:
     return None
 
 
-def _normalize_result(result: Any) -> EvidenceItem | None:
+def _domain_priority(hostname: str | None) -> int:
+    if not hostname:
+        return 3
+    host = hostname.lower().removeprefix("www.")
+    for domain in PREFERRED_DOMAINS[:-1]:
+        if host == domain or host.endswith(f".{domain}"):
+            return 0
+    if host == "gov.ph" or host.endswith(".gov.ph"):
+        return 1
+    return 2
+
+
+def _freshness_priority(freshness_status: str | None) -> int:
+    return {
+        "current": 0,
+        "recent": 1,
+        "evergreen": 2,
+        "undated": 3,
+        "stale": 4,
+        "expired": 5,
+        "historical": 6,
+    }.get(freshness_status or "undated", 7)
+
+
+def _normalize_result(
+    result: Any,
+    *,
+    profile: ClaimTemporalProfile | None = None,
+    anchor_now: datetime | None = None,
+) -> EvidenceItem | None:
     if not isinstance(result, Mapping):
         return None
 
@@ -65,46 +104,83 @@ def _normalize_result(result: Any) -> EvidenceItem | None:
         and isfinite(raw_score)
         else None
     )
+    title = _as_text(result.get("title"))
+    raw_date = _as_text(result.get("published_date")) or _as_text(result.get("date"))
+    freshness_status, _, resolved_date = classify_evidence_freshness(
+        date_str=raw_date,
+        url=url,
+        text=text,
+        title=title,
+        now=anchor_now,
+    )
+    if profile is not None and profile.is_time_sensitive and freshness_status in {"stale", "expired", "historical"}:
+        return None
+
     return EvidenceItem(
         text=text,
         score=score,
         source=parsed_url.hostname,
-        title=_as_text(result.get("title")),
-        date=_as_text(result.get("published_date")) or _as_text(result.get("date")),
+        title=title,
+        date=raw_date or resolved_date,
         url=url,
         source_type="live_web",
+        freshness_status=freshness_status,
     )
 
 
-def search_live_web(claim: str) -> list[EvidenceItem]:
-    """Search the web for a claim and return request-scoped live evidence."""
+def search_live_web(
+    claim: str,
+    *,
+    temporal_profile: ClaimTemporalProfile | None = None,
+    now: datetime | None = None,
+) -> list[EvidenceItem]:
+    """Search the web for a claim with temporal awareness and return live evidence."""
     api_key = os.getenv("TAVILY_API_KEY")
     if not api_key or not api_key.strip():
         raise TavilySearchError("TAVILY_API_KEY is not configured.")
     if not claim.strip():
         raise ValueError("claim must not be blank")
 
+    profile = temporal_profile or analyze_claim_temporality(claim, now=now)
+    search_kwargs: dict[str, Any] = {
+        "search_depth": "basic",
+        "max_results": MAX_RESULTS,
+        "include_domains": PREFERRED_DOMAINS,
+        "include_domains_mode": "prefer",
+        "country": "philippines",
+        "timeout": SEARCH_TIMEOUT_SECONDS,
+        "include_raw_content": False,
+    }
+    if profile.tavily_time_range is not None:
+        search_kwargs["time_range"] = profile.tavily_time_range
+    elif profile.tavily_start_date and profile.tavily_end_date:
+        search_kwargs["start_date"] = profile.tavily_start_date
+        search_kwargs["end_date"] = profile.tavily_end_date
+
     try:
         response = TavilyClient(api_key=api_key).search(
-            claim,
-            search_depth="basic",
-            max_results=MAX_RESULTS,
-            include_domains=PREFERRED_DOMAINS,
-            include_domains_mode="prefer",
-            country="philippines",
-            timeout=SEARCH_TIMEOUT_SECONDS,
-            include_raw_content=False,
+            profile.tavily_query,
+            **search_kwargs,
         )
-    except Exception as exc:
-        logger.warning("Tavily search failed (%s)", type(exc).__name__)
+    except Exception:
+        logger.warning("Tavily search failed")
         raise TavilySearchError("Live web search is currently unavailable.") from None
 
     if not isinstance(response, Mapping) or not isinstance(response.get("results"), list):
         raise TavilySearchError("Tavily returned a malformed search response.")
 
     results = response["results"]
-    return [
+    items = [
         item
         for result in results[:MAX_RESULTS]
-        if (item := _normalize_result(result)) is not None
+        if (item := _normalize_result(result, profile=profile, anchor_now=profile.manila_now)) is not None
     ]
+    items.sort(
+        key=lambda item: (
+            _freshness_priority(item.freshness_status),
+            _domain_priority(item.source),
+            -round(item.score or 0.0, 4),
+            item.url or "",
+        )
+    )
+    return items

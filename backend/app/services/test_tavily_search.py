@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from services.tavily_search import TavilySearchError, search_live_web
+from services.temporal import MANILA_TZ
 
 
 class TavilySearchTests(unittest.TestCase):
@@ -83,6 +85,51 @@ class TavilySearchTests(unittest.TestCase):
         }
 
         self.assertEqual(search_live_web("Test claim"), [])
+
+    @patch.dict(os.environ, {"TAVILY_API_KEY": "test-key"})
+    @patch("services.tavily_search.TavilyClient")
+    def test_time_sensitive_claim_anchors_manila_date_filters_stale_and_tags_undated(
+        self, client_class
+    ) -> None:
+        fixed_now = datetime(2026, 11, 26, 10, 0, tzinfo=MANILA_TZ)
+        client_class.return_value.search.return_value = {
+            "results": [
+                {
+                    "title": "Old class suspension in Batangas",
+                    "url": "https://batangascity.gov.ph/2026/08/05/suspension",
+                    "content": "Classes suspended on 05 August 2026.",
+                    "published_date": "2026-08-05",
+                    "score": 0.95,
+                },
+                {
+                    "title": "Undated LGU notice",
+                    "url": "https://batangascity.gov.ph/advisory",
+                    "content": "Advisory regarding heavy rain preparations.",
+                    "score": 0.80,
+                },
+                {
+                    "title": "Today PAGASA update",
+                    "url": "https://www.pagasa.dost.gov.ph/rainfall-today",
+                    "content": "Heavy rainfall advisory issued November 26, 2026.",
+                    "published_date": "2026-11-26",
+                    "score": 0.88,
+                },
+            ]
+        }
+
+        evidence = search_live_web(
+            "Classes have been suspended in Batangas City due to heavy rainfall today.",
+            now=fixed_now,
+        )
+
+        search_call = client_class.return_value.search.call_args
+        self.assertIn("November 26 2026", search_call.args[0])
+        self.assertEqual(search_call.kwargs["time_range"], "week")
+        self.assertEqual(len(evidence), 2)
+        self.assertEqual(evidence[0].url, "https://www.pagasa.dost.gov.ph/rainfall-today")
+        self.assertEqual(evidence[0].freshness_status, "current")
+        self.assertEqual(evidence[1].url, "https://batangascity.gov.ph/advisory")
+        self.assertEqual(evidence[1].freshness_status, "undated")
 
 
 if __name__ == "__main__":

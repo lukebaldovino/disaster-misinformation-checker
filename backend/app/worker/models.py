@@ -17,6 +17,8 @@ class DiscoveredDocument:
     bulletin_date: str | None = None
     language: str | None = None
     verify: str | bool | None = None
+    temporal_scope: str | None = None
+    stream_key: str | None = None
 
 
 @dataclass(frozen=True)

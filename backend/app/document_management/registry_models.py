@@ -19,6 +19,8 @@ class DocumentIdentity:
     agency: str
     document_type: str | None = None
     hazard_type: str | None = None
+    temporal_scope: str | None = None
+    stream_key: str | None = None
 
     @property
     def document_id(self) -> str:
@@ -46,3 +48,7 @@ class DocumentVersion:
     fetched_at: str
     indexed_at: str | None
     error_message: str | None
+    valid_until: str | None = None
+    is_current: bool = True
+    is_test: bool = False
+    is_deleted: bool = False

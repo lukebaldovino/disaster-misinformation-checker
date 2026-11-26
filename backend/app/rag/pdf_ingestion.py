@@ -7,6 +7,7 @@ import json
 import os
 import re
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,11 @@ import pymupdf as fitz
 import pytesseract
 from PIL import Image
 from pypdf import PdfReader
+
+try:
+    from services.temporal import MANILA_TZ, parse_date_to_manila, to_epoch_seconds
+except ImportError:
+    from backend.app.services.temporal import MANILA_TZ, parse_date_to_manila, to_epoch_seconds
 
 from .text_preprocessing import (
     PIPELINE_VERSION,
@@ -25,7 +31,11 @@ from .text_preprocessing import (
 )
 
 _ISSUED_DATE_PATTERN = re.compile(
-    r"Issued at .*?, (?P<date>\d{1,2} [A-Za-z]+ \d{4})",
+    r"Issued at (?:(?P<time>\d{1,2}:\d{2}\s*(?:AM|PM)),?\s*)?(?P<date>\d{1,2} [A-Za-z]+ \d{4})",
+    re.IGNORECASE,
+)
+_VALID_FORECAST_PATTERN = re.compile(
+    r"Valid (?:from|for)\b[^\n]*?(?:until|to)\s+(?P<until>[^\n.;]+)",
     re.IGNORECASE,
 )
 _URL_PATTERN = re.compile(r"https?://[^\s]+", re.IGNORECASE)
@@ -65,18 +75,26 @@ class ReportChunk:
     bulletin_date: str | None = None
     language: str | None = None
     source_type: str | None = None
+    issued_at: str | None = None
+    published_ts: int | None = None
+    valid_until: str | None = None
+    valid_until_ts: int | None = None
+    temporal_scope: str | None = None
+    is_active: bool = True
+    is_test: bool = False
 
 
 class DocumentIngestionError(RuntimeError):
     """Raised when a source cannot be converted into usable indexed text."""
 
 
-def _document_metadata(text: str, pdf_metadata: Any) -> dict[str, str | None]:
+def _document_metadata(text: str, pdf_metadata: Any) -> dict[str, Any]:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     title = " - ".join(lines[:2]) if len(lines) >= 2 else (lines[0] if lines else None)
 
     issued_match = _ISSUED_DATE_PATTERN.search(text)
     date = issued_match.group("date") if issued_match else None
+    issued_time = issued_match.group("time") if issued_match else None
 
     url_match = _URL_PATTERN.search(text)
     url = url_match.group(0).rstrip(".,);]") if url_match else None
@@ -88,7 +106,39 @@ def _document_metadata(text: str, pdf_metadata: Any) -> dict[str, str | None]:
             if metadata_date:
                 date = "-".join(metadata_date.groups())
 
-    return {"title": title, "date": date, "url": url}
+    issued_dt = parse_date_to_manila(date)
+    if issued_dt is not None and issued_time:
+        try:
+            parsed_time = datetime.strptime(" ".join(issued_time.upper().split()), "%I:%M %p")
+            issued_dt = issued_dt.replace(hour=parsed_time.hour, minute=parsed_time.minute)
+        except ValueError:
+            pass
+
+    issued_at = issued_dt.isoformat() if issued_dt is not None else None
+    published_date = issued_dt.date().isoformat() if issued_dt is not None else None
+    published_ts = to_epoch_seconds(issued_dt)
+
+    valid_until: str | None = None
+    valid_until_ts: int | None = None
+    if issued_dt is not None and title and "TROPICAL CYCLONE BULLETIN" in title.upper():
+        valid_dt = issued_dt + timedelta(hours=12)
+        valid_until = valid_dt.isoformat()
+        valid_until_ts = int(valid_dt.timestamp())
+    elif issued_dt is not None and _VALID_FORECAST_PATTERN.search(text):
+        valid_dt = issued_dt + timedelta(hours=24)
+        valid_until = valid_dt.isoformat()
+        valid_until_ts = int(valid_dt.timestamp())
+
+    return {
+        "title": title,
+        "date": date,
+        "url": url,
+        "issued_at": issued_at,
+        "published_date": published_date,
+        "published_ts": published_ts,
+        "valid_until": valid_until,
+        "valid_until_ts": valid_until_ts,
+    }
 
 
 def _normalize_text(text: str) -> str:
@@ -180,6 +230,11 @@ def _chunks_from_pages(
                     date=metadata["date"],
                     url=metadata["url"],
                     extraction_method=extraction_method,
+                    published_date=metadata["published_date"],
+                    issued_at=metadata["issued_at"],
+                    published_ts=metadata["published_ts"],
+                    valid_until=metadata["valid_until"],
+                    valid_until_ts=metadata["valid_until_ts"],
                     source_id=source.name,
                 )
             )

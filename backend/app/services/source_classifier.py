@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from models.claims import EvidenceItem, RetrievalOrigin, SourceCategory
+from services.temporal import FreshnessStatus, classify_evidence_freshness
 
 _TRACKING_QUERY_PARAMS = {
     "fbclid",
@@ -116,6 +118,12 @@ class MergedSource:
     date: str | None
     combined_text: str
     max_score: float | None
+    document_type: str | None = None
+    temporal_scope: str | None = None
+    is_current: bool | None = None
+    valid_until: str | None = None
+    freshness_status: FreshnessStatus = "undated"
+    age_days: int | None = None
 
 
 def _clean_text(value: str | None) -> str | None:
@@ -351,8 +359,34 @@ def _join_bounded_text(texts: Sequence[str], max_chars: int = _MAX_COMBINED_TEXT
     return combined[: max_chars - 3].rstrip() + "..."
 
 
-def prepare_merged_sources(items: Sequence[EvidenceItem]) -> list[MergedSource]:
-    """Deduplicate chunks and overlapping Pinecone/Tavily URLs into source-level records."""
+def _freshness_sort_rank(status: FreshnessStatus) -> int:
+    return {
+        "current": 0,
+        "recent": 1,
+        "evergreen": 2,
+        "undated": 3,
+        "stale": 4,
+        "expired": 5,
+        "historical": 6,
+    }.get(status, 7)
+
+
+def _authority_sort_rank(category: SourceCategory) -> int:
+    return {
+        "official_agency": 0,
+        "lgu": 1,
+        "news": 2,
+        "other": 3,
+        "social_media": 4,
+    }.get(category, 5)
+
+
+def prepare_merged_sources(
+    items: Sequence[EvidenceItem],
+    *,
+    now: datetime | None = None,
+) -> list[MergedSource]:
+    """Deduplicate chunks and overlapping Pinecone/Tavily URLs into deterministic source records."""
     buckets: dict[str, dict[str, object]] = {}
     ordered_keys: list[str] = []
 
@@ -389,6 +423,11 @@ def prepare_merged_sources(items: Sequence[EvidenceItem]) -> list[MergedSource]:
                 "title": _clean_text(item.title),
                 "date": _clean_text(item.date),
                 "document_type": _clean_text(item.document_type),
+                "temporal_scope": _clean_text(item.temporal_scope),
+                "is_current": item.is_current,
+                "valid_until": _clean_text(item.valid_until),
+                "valid_until_ts": item.valid_until_ts,
+                "published_ts": item.published_ts,
                 "origin": origin,
                 "texts": [item.text.strip()],
                 "max_score": item.score,
@@ -410,14 +449,24 @@ def prepare_merged_sources(items: Sequence[EvidenceItem]) -> list[MergedSource]:
             bucket["date"] = _clean_text(item.date)
         if not bucket["document_type"] and _clean_text(item.document_type):
             bucket["document_type"] = _clean_text(item.document_type)
+        if not bucket["temporal_scope"] and _clean_text(item.temporal_scope):
+            bucket["temporal_scope"] = _clean_text(item.temporal_scope)
+        if bucket["is_current"] is None and item.is_current is not None:
+            bucket["is_current"] = item.is_current
+        if not bucket["valid_until"] and _clean_text(item.valid_until):
+            bucket["valid_until"] = _clean_text(item.valid_until)
+        if bucket["valid_until_ts"] is None and item.valid_until_ts is not None:
+            bucket["valid_until_ts"] = item.valid_until_ts
+        if bucket["published_ts"] is None and item.published_ts is not None:
+            bucket["published_ts"] = item.published_ts
         _append_unique_text(bucket["texts"], item.text)  # type: ignore[arg-type]
 
         current_max = bucket["max_score"]
         if item.score is not None and (current_max is None or item.score > current_max):  # type: ignore[operator]
             bucket["max_score"] = item.score
 
-    merged: list[MergedSource] = []
-    for idx, key in enumerate(ordered_keys, start=1):
+    prepared_rows: list[tuple[tuple[int, int, float, str], dict[str, object]]] = []
+    for key in ordered_keys:
         bucket = buckets[key]
         classification = classify_source(
             url=bucket["url"],  # type: ignore[arg-type]
@@ -430,10 +479,52 @@ def prepare_merged_sources(items: Sequence[EvidenceItem]) -> list[MergedSource]:
             classification,
             bucket["document_type"],  # type: ignore[arg-type]
         )
+        combined_text = _join_bounded_text(bucket["texts"])  # type: ignore[arg-type]
+        freshness_status, age_days, resolved_date = classify_evidence_freshness(
+            date_str=bucket["date"],  # type: ignore[arg-type]
+            published_ts=bucket["published_ts"],  # type: ignore[arg-type]
+            valid_until=bucket["valid_until"],  # type: ignore[arg-type]
+            valid_until_ts=bucket["valid_until_ts"],  # type: ignore[arg-type]
+            temporal_scope=bucket["temporal_scope"],  # type: ignore[arg-type]
+            is_current=bucket["is_current"],  # type: ignore[arg-type]
+            url=bucket["url"],  # type: ignore[arg-type]
+            text=combined_text,
+            title=title,
+            now=now,
+        )
+        max_score = bucket["max_score"]
+        numeric_score = float(max_score) if isinstance(max_score, (int, float)) else 0.0
+        sort_key = (
+            _freshness_sort_rank(freshness_status),
+            _authority_sort_rank(classification.source_type),
+            -round(numeric_score, 4),
+            key,
+        )
+        prepared_rows.append(
+            (
+                sort_key,
+                {
+                    "classification": classification,
+                    "title": title,
+                    "bucket": bucket,
+                    "combined_text": combined_text,
+                    "freshness_status": freshness_status,
+                    "age_days": age_days,
+                    "date": bucket["date"] or resolved_date,
+                },
+            )
+        )
+
+    prepared_rows.sort(key=lambda row: row[0])
+
+    merged: list[MergedSource] = []
+    for idx, (_, row) in enumerate(prepared_rows, start=1):
+        classification = row["classification"]  # type: ignore[assignment]
+        bucket = row["bucket"]  # type: ignore[assignment]
         merged.append(
             MergedSource(
                 id=f"S{idx}",
-                title=title,
+                title=row["title"],  # type: ignore[arg-type]
                 source_name=classification.source_name,
                 domain=classification.domain,
                 url=bucket["url"],  # type: ignore[arg-type]
@@ -442,9 +533,15 @@ def prepare_merged_sources(items: Sequence[EvidenceItem]) -> list[MergedSource]:
                 subtitle=classification.subtitle,
                 is_official=classification.is_official,
                 origin=bucket["origin"],  # type: ignore[arg-type]
-                date=bucket["date"],  # type: ignore[arg-type]
-                combined_text=_join_bounded_text(bucket["texts"]),  # type: ignore[arg-type]
+                date=row["date"],  # type: ignore[arg-type]
+                combined_text=row["combined_text"],  # type: ignore[arg-type]
                 max_score=bucket["max_score"],  # type: ignore[arg-type]
+                document_type=bucket["document_type"],  # type: ignore[arg-type]
+                temporal_scope=bucket["temporal_scope"],  # type: ignore[arg-type]
+                is_current=bucket["is_current"],  # type: ignore[arg-type]
+                valid_until=bucket["valid_until"],  # type: ignore[arg-type]
+                freshness_status=row["freshness_status"],  # type: ignore[arg-type]
+                age_days=row["age_days"],  # type: ignore[arg-type]
             )
         )
     return merged

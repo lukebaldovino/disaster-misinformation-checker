@@ -42,6 +42,12 @@ class EvidenceItem(BaseModel):
     document_type: str | None = None
     content_hash: str | None = None
     is_current: bool | None = None
+    published_ts: int | None = None
+    valid_until: str | None = None
+    valid_until_ts: int | None = None
+    temporal_scope: str | None = None
+    freshness_status: str | None = None
+    retrieved_at: str | None = None
 
 
 class SourceCitation(BaseModel):

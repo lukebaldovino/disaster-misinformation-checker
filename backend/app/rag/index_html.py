@@ -20,7 +20,11 @@ def load_sources(path: str | Path) -> list[dict[str, Any]]:
     with Path(path).open(encoding="utf-8") as file:
         data = json.load(file)
     if isinstance(data, dict) and isinstance(data.get("sources"), list):
-        return data["sources"]
+        default_agency = data.get("agency")
+        return [
+            {"agency": default_agency, **item} if default_agency and not item.get("agency") else item
+            for item in data["sources"]
+        ]
     if isinstance(data, list):
         return data
     raise ValueError("Source registry must be a list or an object containing sources")

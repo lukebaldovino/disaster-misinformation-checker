@@ -19,5 +19,6 @@ class PagasaAdapter:
                 document_type="report",
                 source_key="PAGASA:daily-weather-forecast",
                 content_type="application/pdf",
+                temporal_scope="daily_forecast",
             ),
         ))

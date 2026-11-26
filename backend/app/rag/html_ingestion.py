@@ -15,6 +15,11 @@ import certifi
 import trafilatura
 from bs4 import BeautifulSoup
 
+try:
+    from services.temporal import to_epoch_seconds
+except ImportError:
+    from backend.app.services.temporal import to_epoch_seconds
+
 from .pdf_ingestion import ReportChunk, _chunk_page
 from .text_preprocessing import PIPELINE_VERSION, clean_html_text
 
@@ -56,6 +61,10 @@ class HTMLDocument:
     advisory_status: str | None = None
     pipeline_version: str = PIPELINE_VERSION
     text_cleaned: bool = True
+    published_ts: int | None = None
+    valid_until: str | None = None
+    valid_until_ts: int | None = None
+    temporal_scope: str | None = None
 
 
 def canonicalize_url(url: str) -> str:
@@ -249,6 +258,7 @@ def extract_html_document(
         document_id=document_id,
         retrieved_at=retrieved_at or datetime.now(UTC).isoformat(),
         is_current=is_current,
+        published_ts=to_epoch_seconds(published_date),
         pipeline_version=PIPELINE_VERSION,
         text_cleaned=True,
         **specialized,
@@ -302,6 +312,10 @@ def document_chunks(document: HTMLDocument, *, chunk_size: int = 1200, overlap: 
             source_id=document.document_id,
             pipeline_version=document.pipeline_version,
             text_cleaned=document.text_cleaned,
+            published_ts=document.published_ts,
+            valid_until=document.valid_until,
+            valid_until_ts=document.valid_until_ts,
+            temporal_scope=document.temporal_scope,
         )
         for index, text in enumerate(chunks)
     ]

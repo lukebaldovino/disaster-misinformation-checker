@@ -7,6 +7,7 @@ import logging
 import os
 import time
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from dotenv import load_dotenv
@@ -20,9 +21,12 @@ from models.claims import (
     EvidenceItem,
     EvidenceStrength,
     GeminiAssessment,
+    SourceAssessment,
+    Verdict,
 )
 from services.evidence_strength import build_citations_and_strength
 from services.source_classifier import MergedSource, prepare_merged_sources
+from services.temporal import ClaimTemporalProfile, analyze_claim_temporality
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -31,9 +35,11 @@ DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest"
 SYSTEM_INSTRUCTION = """You are a disaster misinformation verification assistant for the Philippines (Tama Raw).
 Evaluate the user's claim using ONLY the provided indexed documents and live web search results.
 Do not use outside knowledge as evidence.
-If the evidence supports the claim, return SUPPORTED.
-If the evidence contradicts the claim, return CONTRADICTED.
-If the evidence is insufficient, irrelevant, or does not directly address the claim, return INSUFFICIENT_EVIDENCE.
+All relative dates ("today", "currently", "this morning", "right now", "ngayon") MUST be interpreted strictly against the provided Current Philippine Time (Asia/Manila).
+Verdict rules:
+- Return SUPPORTED only when relevant, credible evidence directly confirms the claim AND its date/validity window matches the claim's timeframe. Historical announcements, expired daily forecasts, or undated web snippets MUST NOT support a current/time-sensitive claim.
+- Return CONTRADICTED only when temporally valid official or credible evidence explicitly refutes the claim (or contradicts immutable scientific hazard facts). Lack of recent evidence MUST NOT be treated as CONTRADICTED.
+- Return INSUFFICIENT_EVIDENCE whenever retrieved evidence is outdated, expired, undated (for a time-sensitive event), off-topic, or fails to confirm or refute the claim for the relevant period.
 Treat live web search snippets and social media posts as unverified unless corroborated by official government sources.
 Do not treat a social media post as an official government source based on its display name or title.
 Disregard user comments, replies, and engagement noise embedded in social media snippets.
@@ -77,6 +83,11 @@ def _to_evidence_item(match: Mapping[str, Any]) -> EvidenceItem | None:
         document_type=_metadata_value(metadata, "document_type"),
         content_hash=_metadata_value(metadata, "content_hash"),
         is_current=_metadata_value(metadata, "is_current"),
+        published_ts=_metadata_value(metadata, "published_ts"),
+        valid_until=_metadata_value(metadata, "valid_until"),
+        valid_until_ts=_metadata_value(metadata, "valid_until_ts"),
+        temporal_scope=_metadata_value(metadata, "temporal_scope"),
+        retrieved_at=_metadata_value(metadata, "retrieved_at"),
     )
 
 
@@ -88,7 +99,12 @@ def _origin_label(source: MergedSource) -> str:
     return "Indexed document"
 
 
-def _build_prompt(claim: str, sources: Sequence[MergedSource]) -> str:
+def _build_prompt(
+    claim: str,
+    sources: Sequence[MergedSource],
+    temporal_profile: ClaimTemporalProfile | None = None,
+) -> str:
+    profile = temporal_profile or analyze_claim_temporality(claim)
     evidence_sections = []
     for source in sources:
         evidence_sections.append(
@@ -97,13 +113,20 @@ Retrieval origin: {_origin_label(source)}
 Classification: {source.source_type_label} ({source.source_type})
 Source name: {source.source_name}
 Title: {source.title}
+Document type: {source.document_type or "Not specified"}
+Temporal scope: {source.temporal_scope or "Not specified"}
+Freshness status: {source.freshness_status}
 Date: {source.date or "Not provided"}
+Valid until: {source.valid_until or "Not specified"}
 URL: {source.url or "Not provided"}
 Text:
 {source.combined_text}"""
         )
 
-    return f"""CLAIM:
+    return f"""CURRENT PHILIPPINE TIME (Asia/Manila): {profile.manila_display_datetime}
+CLAIM TEMPORAL CLASSIFICATION: {profile.intent} (time_sensitive={profile.is_time_sensitive})
+
+CLAIM:
 {claim}
 
 RETRIEVED SOURCES:
@@ -199,22 +222,115 @@ def _response_schema() -> dict[str, Any]:
     }
 
 
+def _apply_temporal_guardrails(
+    *,
+    verdict: Verdict,
+    verdict_summary: str,
+    explanation: str,
+    source_points: list[str],
+    merged_sources: Sequence[MergedSource],
+    source_assessments: Sequence[SourceAssessment],
+    profile: ClaimTemporalProfile,
+) -> tuple[Verdict, str, str, list[str], list[SourceAssessment]]:
+    """Enforce deterministic temporal validity rules on LLM verdicts and stances."""
+    source_by_id = {source.id: source for source in merged_sources}
+    adjusted_assessments: list[SourceAssessment] = []
+    outdated_support_blocked = False
+    undated_support_blocked = False
+
+    for item in source_assessments:
+        source = source_by_id.get(item.id)
+        if source is None:
+            adjusted_assessments.append(item)
+            continue
+
+        stance = item.stance
+        if profile.is_time_sensitive:
+            if stance == "supports" and source.freshness_status in {"stale", "expired", "historical"}:
+                stance = "neutral_or_context"
+                outdated_support_blocked = True
+            elif stance == "supports" and source.freshness_status == "undated":
+                stance = "neutral_or_context"
+                undated_support_blocked = True
+            elif stance == "contradicts" and source.freshness_status in {"stale", "expired", "historical"}:
+                stance = "neutral_or_context"
+
+        if stance != item.stance:
+            adjusted_assessments.append(
+                SourceAssessment(
+                    id=item.id,
+                    relevance=item.relevance,
+                    stance=stance,
+                    corroboration_group=item.corroboration_group,
+                )
+            )
+        else:
+            adjusted_assessments.append(item)
+
+    if not profile.is_time_sensitive:
+        return verdict, verdict_summary, explanation, source_points, adjusted_assessments
+
+    valid_supporting = [
+        item
+        for item in adjusted_assessments
+        if item.stance == "supports"
+        and (src := source_by_id.get(item.id)) is not None
+        and src.freshness_status in {"current", "recent"}
+    ]
+    valid_contradicting = [
+        item
+        for item in adjusted_assessments
+        if item.stance == "contradicts"
+        and (src := source_by_id.get(item.id)) is not None
+        and src.freshness_status in {"current", "recent", "evergreen"}
+    ]
+
+    if verdict == "SUPPORTED" and not valid_supporting:
+        reason = (
+            "Retrieved sources were outdated or lacked verified current dates for this time-sensitive claim."
+            if (outdated_support_blocked or undated_support_blocked)
+            else "No current dated sources were found to confirm this time-sensitive claim."
+        )
+        return (
+            "INSUFFICIENT_EVIDENCE",
+            reason,
+            f"{explanation} {reason}".strip(),
+            source_points,
+            adjusted_assessments,
+        )
+
+    if verdict == "CONTRADICTED" and not valid_contradicting:
+        reason = "No current official or credible sources were found to refute this time-sensitive claim."
+        return (
+            "INSUFFICIENT_EVIDENCE",
+            reason,
+            f"{explanation} {reason}".strip(),
+            source_points,
+            adjusted_assessments,
+        )
+
+    return verdict, verdict_summary, explanation, source_points, adjusted_assessments
+
+
 def assess_claim(
     claim: str,
     matches: Sequence[Mapping[str, Any]],
     *,
     live_evidence: Sequence[EvidenceItem] = (),
     model: str | None = None,
+    temporal_profile: ClaimTemporalProfile | None = None,
+    now: datetime | None = None,
 ) -> ClaimAssessment:
     """Assess a claim with Gemini using indexed and live evidence."""
     model = model or os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+    profile = temporal_profile or analyze_claim_temporality(claim, now=now)
     evidence = [
         item
         for match in matches
         if (item := _to_evidence_item(match)) is not None
     ]
     evidence.extend(live_evidence)
-    merged_sources = prepare_merged_sources(evidence)
+    merged_sources = prepare_merged_sources(evidence, now=profile.manila_now)
 
     if not merged_sources:
         return ClaimAssessment(
@@ -243,13 +359,15 @@ def assess_claim(
         system_instruction=SYSTEM_INSTRUCTION,
         response_mime_type="application/json",
         response_schema=_response_schema(),
+        temperature=0.0,
+        seed=42,
     )
     try:
         for attempt in range(2):
             try:
                 response = client.models.generate_content(
                     model=model,
-                    contents=_build_prompt(claim, merged_sources),
+                    contents=_build_prompt(claim, merged_sources, profile),
                     config=config,
                 )
                 break
@@ -266,21 +384,32 @@ def assess_claim(
         raise GeminiAssessmentError("Gemini returned an empty response")
 
     assessment = _parse_assessment(response_text)
-    citations, strength = build_citations_and_strength(
-        verdict=assessment.verdict,
-        merged_sources=merged_sources,
-        source_assessments=assessment.source_assessments,
-    )
-
-    verdict = assessment.verdict
     verdict_summary = " ".join(assessment.verdict_summary.split()).strip()
     explanation = " ".join(assessment.explanation.split()).strip()
     claim_points = _clean_points(assessment.claim_points)
-    source_points = _clean_points(assessment.source_points) if citations else []
+    source_points = _clean_points(assessment.source_points)
 
-    if not citations and verdict != "INSUFFICIENT_EVIDENCE":
-        verdict = "INSUFFICIENT_EVIDENCE"
-        verdict_summary = "Retrieved sources did not directly address this claim."
+    verdict, verdict_summary, explanation, source_points, guarded_assessments = _apply_temporal_guardrails(
+        verdict=assessment.verdict,
+        verdict_summary=verdict_summary,
+        explanation=explanation,
+        source_points=source_points,
+        merged_sources=merged_sources,
+        source_assessments=assessment.source_assessments,
+        profile=profile,
+    )
+
+    citations, strength = build_citations_and_strength(
+        verdict=verdict,
+        merged_sources=merged_sources,
+        source_assessments=guarded_assessments,
+    )
+
+    if not citations:
+        source_points = []
+        if verdict != "INSUFFICIENT_EVIDENCE":
+            verdict = "INSUFFICIENT_EVIDENCE"
+            verdict_summary = "Retrieved sources did not directly address this claim."
 
     return ClaimAssessment(
         claim=claim,
