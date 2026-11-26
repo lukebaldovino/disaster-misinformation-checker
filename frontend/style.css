@@ -549,7 +549,7 @@ img { max-width: 100%; }
 .result-view { width: min(100% - 64px, 1450px); padding-top: 20px; padding-bottom: 60px; }
 .result-back { display: inline-flex; align-items: center; gap: 15px; margin: 0 0 20px; color: var(--ink); font-size: 16px; font-weight: 800; text-decoration: none; }
 .result-back span { font-size: 32px; font-weight: 400; line-height: 1; }
-.result-layout { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(310px, .92fr); align-items: start; gap: 32px; }
+.result-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(290px, 25vw, 320px); align-items: start; gap: 32px; }
 .result-view.section-wrap { width: min(100% - 64px, 1260px); }
 .result-main { min-width: 0; }
 .claim-submitted-card { padding: 22px 28px 17px; border: 1px solid var(--line); border-radius: 18px; background: white; }
@@ -558,14 +558,15 @@ img { max-width: 100%; }
 .claim-meta time { display: flex; gap: 30px; white-space: nowrap; }
 .claim-submitted-card blockquote { margin: 20px 0 12px; color: var(--ink); font-size: 19px; font-weight: 800; line-height: 1.45; letter-spacing: .04em; }
 .claim-source { margin: 0; color: #6d6d6d; font-size: 14px; }
-.verdict-result { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; align-items: center; gap: 20px; min-height: 188px; margin-top: 22px; padding: 22px 34px; border-radius: 20px 20px 0 0; background: #b92721; color: white; }
-.verdict-image { display: block; width: 90px; height: 90px; object-fit: contain; }
+.verdict-result { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: 20px; min-height: 188px; margin-top: 22px; padding: 22px 28px; border-radius: 20px 20px 0 0; background: #b92721; color: white; }
+.verdict-image { display: block; width: 84px; height: 84px; object-fit: contain; flex-shrink: 0; }
+.verdict-copy { min-width: 0; }
 .verdict-copy .eyebrow { margin: 0 0 1px; color: white; font-size: 14px; }
-.verdict-copy h1 { margin: 0; font-size: clamp(38px, 3.5vw, 56px); line-height: 1; font-weight: 400; letter-spacing: -.025em; }
-.verdict-copy p { max-width: 570px; margin: 9px 0 0; font-size: 15px; font-weight: 700; line-height: 1.4; letter-spacing: .025em; }
-.verdict-result .evidence-strength { min-width: 185px; padding: 17px 19px; border-radius: 18px; background: rgb(255 255 255 / 25%); color: white; font-size: 11px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
-.evidence-strength b { display: flex; gap: 5px; margin-top: 12px; }
-.evidence-strength b i { display: block; width: 42px; height: 8px; border-radius: 999px; background: rgb(255 255 255 / 34%); }
+.verdict-copy h1 { margin: 0; font-size: clamp(28px, 2.3vw, 40px); line-height: 1.05; font-weight: 400; letter-spacing: -.025em; overflow-wrap: break-word; }
+.verdict-copy p { max-width: 570px; margin: 9px 0 0; font-size: 15px; font-weight: 700; line-height: 1.4; letter-spacing: .025em; overflow-wrap: break-word; }
+.verdict-result .evidence-strength { flex-shrink: 0; min-width: 170px; padding: 15px 18px; border-radius: 18px; background: rgb(255 255 255 / 25%); color: white; font-size: 11px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
+.evidence-strength b { display: flex; gap: 5px; margin-top: 10px; }
+.evidence-strength b i { display: block; width: 36px; height: 8px; border-radius: 999px; background: rgb(255 255 255 / 34%); }
 .evidence-strength b i.is-active { background: white; }
 .evidence-strength small { display: block; margin-top: 9px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: none; }
 .verdict-result.verdict-insufficient { background: #fff1d6; color: #e66c37; }
@@ -580,7 +581,7 @@ img { max-width: 100%; }
 .verdict-result.verdict-supported .evidence-strength { background: #c9e8d7; color: #176844; }
 .verdict-result.verdict-supported .evidence-strength b i { background: #91c9a9; }
 .verdict-result.verdict-supported .evidence-strength b i.is-active { background: #238153; }
-.evacuation-warning { display: flex; align-items: center; gap: 9px; min-height: 54px; margin: 0; padding: 12px 22px; border-radius: 0 0 20px 20px; background: #fff0ed; color: #952b20; font-size: 13px; white-space: nowrap; }
+.evacuation-warning { display: flex; align-items: center; gap: 9px; min-height: 54px; margin: 0; padding: 12px 22px; border-radius: 0 0 20px 20px; background: #fff0ed; color: #952b20; font-size: 13px; line-height: 1.4; }
 .evacuation-warning svg { display: block; flex: 0 0 17px; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .evacuation-warning .info-dot { fill: currentColor; stroke: none; }
 .why-card { margin-top: 24px; padding: 24px 28px; border: 1px solid var(--line); border-radius: 19px; background: #f7fcf9; }
@@ -682,11 +683,12 @@ img { max-width: 100%; }
   .claim-meta time { gap: 14px; }
   .claim-submitted-card blockquote { margin-top: 14px; font-size: 15px; }
   .claim-source { font-size: 12px; }
-  .verdict-result { grid-template-columns: 64px 1fr; gap: 13px; min-height: 170px; margin-top: 13px; padding: 18px; }
-  .verdict-image { width: 64px; height: 64px; }
+  .verdict-result { grid-template-columns: 58px minmax(0, 1fr); gap: 13px; min-height: 170px; margin-top: 13px; padding: 16px 18px; }
+  .verdict-image { width: 58px; height: 58px; }
+  .verdict-copy { min-width: 0; }
   .verdict-copy .eyebrow { font-size: 11px; }
-  .verdict-copy h1 { font-size: 31px; line-height: 1.05; }
-  .verdict-copy p { grid-column: 1 / -1; margin-top: 7px; font-size: 12px; }
+  .verdict-copy h1 { font-size: clamp(20px, 5.8vw, 26px); line-height: 1.1; overflow-wrap: break-word; }
+  .verdict-copy p { margin-top: 7px; font-size: 12px; line-height: 1.4; overflow-wrap: break-word; }
   .verdict-result .evidence-strength { grid-column: 1 / -1; min-width: 0; padding: 10px 12px; }
   .evidence-strength b { margin-top: 7px; }
   .evidence-strength b i { width: 31px; height: 6px; }
@@ -735,6 +737,15 @@ img { max-width: 100%; }
 
 @media (max-width: 760px) {
   .result-view.section-wrap { width: min(100% - 32px, 100%); }
+}
+
+@media (max-width: 370px) {
+  .result-view.section-wrap { width: calc(100% - 20px); }
+  .verdict-result { grid-template-columns: 46px minmax(0, 1fr); gap: 10px; padding: 14px; }
+  .verdict-image { width: 46px; height: 46px; }
+  .verdict-copy h1 { font-size: clamp(17px, 5.2vw, 20px); }
+  .verdict-copy p { font-size: 11.5px; }
+  .evidence-strength b i { width: 25px; height: 5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
