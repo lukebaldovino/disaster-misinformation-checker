@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -12,7 +13,53 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from api.routes import checker
-from models.claims import ClaimAssessment, ClaimRequest, EvidenceItem
+from models.claims import (
+    ClaimAssessment,
+    ClaimComparison,
+    ClaimRequest,
+    EvidenceItem,
+    EvidenceStrength,
+    SourceCitation,
+)
+from services.llm import GeminiAssessmentError
+
+
+def _sample_assessment(sources: list[SourceCitation] | None = None) -> ClaimAssessment:
+    source_list = sources if sources is not None else [
+        SourceCitation(
+            id="S1",
+            title="Live advisory",
+            source_name="PAGASA",
+            domain="pagasa.dost.gov.ph",
+            url="https://www.pagasa.dost.gov.ph/advisory",
+            source_type="official_agency",
+            source_type_label="Official",
+            subtitle="Official weather advisory · pagasa.dost.gov.ph",
+            is_official=True,
+            origin="tavily",
+            relevance="high",
+            stance="supports",
+        )
+    ]
+    return ClaimAssessment(
+        claim="Test claim",
+        verdict="SUPPORTED",
+        verdict_summary="Official advisories confirm this claim.",
+        explanation="PAGASA's advisory matches the submitted claim.",
+        comparison=ClaimComparison(
+            claim_points=["Storm signal raised"],
+            source_points=["PAGASA issued matching advisory"],
+        ),
+        evidence_strength=EvidenceStrength(
+            level="MODERATE",
+            label="Moderate",
+            bars=3,
+            source_count=len(source_list),
+            independent_source_count=len(source_list),
+            summary=f"Moderate · {len(source_list)} {'source' if len(source_list) == 1 else 'sources'}",
+        ),
+        sources=source_list,
+    )
 
 
 class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
@@ -25,16 +72,11 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
             EvidenceItem(
                 text="Live search snippet",
                 title="Live advisory",
-                url="https://example.com/advisory",
+                url="https://www.pagasa.dost.gov.ph/advisory",
                 source_type="live_web",
             )
         ]
-        assessment = ClaimAssessment(
-            claim="Test claim",
-            verdict="SUPPORTED",
-            explanation="Evidence was available.",
-            evidence=live_evidence,
-        )
+        assessment = _sample_assessment()
 
         def retrieve_indexed(claim):
             barrier.wait(timeout=2)
@@ -62,12 +104,7 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
         live_evidence = [
             EvidenceItem(text="Live content", source_type="live_web")
         ]
-        assessment = ClaimAssessment(
-            claim="Test claim",
-            verdict="INSUFFICIENT_EVIDENCE",
-            explanation="Only live content was available.",
-            evidence=live_evidence,
-        )
+        assessment = _sample_assessment([])
 
         with (
             patch.object(
@@ -91,12 +128,7 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
         indexed_matches = [
             {"metadata": {"text": "Indexed bulletin", "source": "PAGASA"}}
         ]
-        assessment = ClaimAssessment(
-            claim="Test claim",
-            verdict="INSUFFICIENT_EVIDENCE",
-            explanation="Only indexed content was available.",
-            evidence=[],
-        )
+        assessment = _sample_assessment([])
 
         with (
             patch.object(
@@ -136,26 +168,24 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
             result = await checker.check_claim(ClaimRequest(claim="Test claim"))
 
         self.assertEqual(result.verdict, "INSUFFICIENT_EVIDENCE")
-        self.assertEqual(result.evidence, [])
+        self.assertEqual(result.sources, [])
+        self.assertEqual(result.evidence_strength.level, "NONE")
+        self.assertEqual(result.evidence_strength.bars, 0)
 
-    def test_api_response_preserves_fields_and_serializes_evidence_source_type(self) -> None:
+    def test_api_response_returns_citation_metadata_without_raw_text(self) -> None:
         app = FastAPI()
         app.include_router(checker.router, prefix="/api")
         indexed_matches = [
             {"metadata": {"text": "Indexed bulletin", "source": "PAGASA"}}
         ]
         live_evidence = [
-            EvidenceItem(text="Live snippet", source_type="live_web")
+            EvidenceItem(
+                text="Live snippet",
+                url="https://www.pagasa.dost.gov.ph/advisory",
+                source_type="live_web",
+            )
         ]
-        assessment = ClaimAssessment(
-            claim="Test claim",
-            verdict="SUPPORTED",
-            explanation="Evidence was available.",
-            evidence=[
-                EvidenceItem(text="Indexed bulletin"),
-                *live_evidence,
-            ],
-        )
+        assessment = _sample_assessment()
 
         with (
             patch.object(
@@ -172,10 +202,214 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
         payload = response.json()
         self.assertEqual(
             set(payload),
-            {"claim", "verdict", "explanation", "evidence"},
+            {
+                "claim",
+                "verdict",
+                "verdict_summary",
+                "explanation",
+                "comparison",
+                "evidence_strength",
+                "sources",
+            },
         )
-        self.assertEqual(payload["evidence"][0]["sourceType"], "indexed")
-        self.assertEqual(payload["evidence"][1]["sourceType"], "live_web")
+        source = payload["sources"][0]
+        self.assertNotIn("text", source)
+        self.assertNotIn("page", source)
+        self.assertNotIn("score", source)
+        self.assertEqual(source["source_type_label"], "Official")
+
+    def test_api_check_returns_503_on_gemini_503_error(self) -> None:
+        app = FastAPI()
+        app.include_router(checker.router, prefix="/api")
+
+        with (
+            patch.object(checker, "search_similar_chunks", return_value=[]),
+            patch.object(checker, "search_live_web", return_value=[]),
+            patch.object(
+                checker,
+                "assess_claim",
+                side_effect=GeminiAssessmentError(
+                    "The AI verification service is temporarily unavailable (503).",
+                    status_code=503,
+                    retryable=True,
+                ),
+            ),
+        ):
+            response = TestClient(app).post("/api/check", json={"claim": "Test claim"})
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("503", response.json()["detail"])
+
+
+def _parse_sse_events(raw_body: str) -> list[tuple[str, dict]]:
+    events: list[tuple[str, dict]] = []
+    for block in raw_body.strip().split("\n\n"):
+        if not block.strip():
+            continue
+        event_name = "message"
+        data_lines: list[str] = []
+        for line in block.splitlines():
+            if line.startswith("event:"):
+                event_name = line.split(":", 1)[1].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line.split(":", 1)[1].strip())
+        if data_lines:
+            events.append((event_name, json.loads("\n".join(data_lines))))
+    return events
+
+
+class StreamCheckClaimTests(unittest.TestCase):
+    def setUp(self) -> None:
+        checker.clear_assessment_cache()
+
+    def tearDown(self) -> None:
+        checker.clear_assessment_cache()
+
+    def test_stream_emits_real_stage_progression_and_result(self) -> None:
+        app = FastAPI()
+        app.include_router(checker.router, prefix="/api")
+        indexed_matches = [
+            {"metadata": {"text": "Indexed bulletin", "source": "PAGASA"}}
+        ]
+        live_evidence = [
+            EvidenceItem(
+                text="Live snippet",
+                url="https://www.pagasa.dost.gov.ph/advisory",
+                source_type="live_web",
+            )
+        ]
+        assessment = _sample_assessment()
+
+        def fake_assess(claim, matches, *, live_evidence=(), on_stage=None):
+            if on_stage is not None:
+                on_stage("analyzing_evidence", "in_progress", "Analyzing 1 source with Gemini...")
+                on_stage("analyzing_evidence", "completed", "Evidence analysis complete.")
+                on_stage("preparing_verdict", "in_progress", "Preparing verdict...")
+                on_stage("preparing_verdict", "completed", "Verdict and evidence ready.")
+            return assessment
+
+        with (
+            patch.object(checker, "search_similar_chunks", return_value=indexed_matches),
+            patch.object(checker, "search_live_web", return_value=live_evidence),
+            patch.object(checker, "assess_claim", fake_assess),
+        ):
+            response = TestClient(app).post(
+                "/api/check/stream",
+                json={"claim": "Test claim"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
+        events = _parse_sse_events(response.text)
+        stage_pairs = [
+            (payload["stage"], payload["status"])
+            for event_name, payload in events
+            if event_name == "stage"
+        ]
+        self.assertEqual(
+            stage_pairs,
+            [
+                ("reading_claim", "in_progress"),
+                ("reading_claim", "completed"),
+                ("gathering_evidence", "in_progress"),
+                ("gathering_evidence", "completed"),
+                ("analyzing_evidence", "in_progress"),
+                ("analyzing_evidence", "completed"),
+                ("preparing_verdict", "in_progress"),
+                ("preparing_verdict", "completed"),
+            ],
+        )
+        result_events = [payload for name, payload in events if name == "result"]
+        self.assertEqual(len(result_events), 1)
+        self.assertEqual(result_events[0]["verdict"], "SUPPORTED")
+        self.assertEqual(result_events[0]["sources"][0]["source_type_label"], "Official")
+
+    def test_stream_blank_claim_returns_422(self) -> None:
+        app = FastAPI()
+        app.include_router(checker.router, prefix="/api")
+
+        response = TestClient(app).post("/api/check/stream", json={"claim": "   "})
+        self.assertEqual(response.status_code, 422)
+
+    def test_stream_gemini_503_emits_failed_stage_and_error_event(self) -> None:
+        app = FastAPI()
+        app.include_router(checker.router, prefix="/api")
+
+        def failing_assess(claim, matches, *, live_evidence=(), on_stage=None):
+            if on_stage is not None:
+                on_stage("analyzing_evidence", "in_progress", "Analyzing 1 source with Gemini...")
+                on_stage("analyzing_evidence", "in_progress", "Gemini AI service is busy (503). Retrying attempt 2 of 3...")
+                on_stage("analyzing_evidence", "failed", "The AI verification service is temporarily unavailable (503).")
+            raise GeminiAssessmentError(
+                "The AI verification service is temporarily unavailable (503).",
+                status_code=503,
+                retryable=True,
+            )
+
+        with (
+            patch.object(checker, "search_similar_chunks", return_value=[]),
+            patch.object(checker, "search_live_web", return_value=[]),
+            patch.object(checker, "assess_claim", failing_assess),
+        ):
+            response = TestClient(app).post(
+                "/api/check/stream",
+                json={"claim": "Test claim"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        events = _parse_sse_events(response.text)
+        error_events = [payload for name, payload in events if name == "error"]
+        self.assertEqual(len(error_events), 1)
+        self.assertEqual(error_events[0]["status_code"], 503)
+        self.assertTrue(error_events[0]["retryable"])
+        self.assertEqual(error_events[0]["stage"], "analyzing_evidence")
+        failed_stages = [
+            payload
+            for name, payload in events
+            if name == "stage" and payload["status"] == "failed"
+        ]
+        self.assertEqual(len(failed_stages), 1)
+        self.assertEqual(failed_stages[0]["stage"], "analyzing_evidence")
+
+    def test_stream_cache_hit_completes_all_stages_without_recomputing(self) -> None:
+        app = FastAPI()
+        app.include_router(checker.router, prefix="/api")
+        assessment = _sample_assessment()
+        profile = checker.analyze_claim_temporality("Cached test claim")
+        cache_key = (
+            "cached test claim",
+            profile.manila_date_str,
+            profile.manila_now.hour,
+        )
+        with checker._CACHE_LOCK:
+            checker._ASSESSMENT_CACHE[cache_key] = (
+                checker.time.monotonic() + 60,
+                assessment,
+            )
+
+        response = TestClient(app).post(
+            "/api/check/stream",
+            json={"claim": "Cached test claim"},
+        )
+        self.assertEqual(response.status_code, 200)
+        events = _parse_sse_events(response.text)
+        stage_pairs = [
+            (payload["stage"], payload["status"])
+            for name, payload in events
+            if name == "stage"
+        ]
+        self.assertEqual(
+            stage_pairs,
+            [
+                ("reading_claim", "in_progress"),
+                ("reading_claim", "completed"),
+                ("gathering_evidence", "completed"),
+                ("analyzing_evidence", "completed"),
+                ("preparing_verdict", "completed"),
+            ],
+        )
+        result_events = [payload for name, payload in events if name == "result"]
+        self.assertEqual(len(result_events), 1)
 
 
 if __name__ == "__main__":

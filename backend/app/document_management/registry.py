@@ -106,7 +106,40 @@ class DocumentRegistry:
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.executescript(SCHEMA)
+        self._migrate_schema()
         self.connection.commit()
+
+    def _migrate_schema(self) -> None:
+        doc_columns = {
+            row["name"]
+            for row in self.connection.execute("PRAGMA table_info(documents)").fetchall()
+        }
+        if "temporal_scope" not in doc_columns:
+            self.connection.execute("ALTER TABLE documents ADD COLUMN temporal_scope TEXT")
+        if "stream_key" not in doc_columns:
+            self.connection.execute("ALTER TABLE documents ADD COLUMN stream_key TEXT")
+
+        version_columns = {
+            row["name"]
+            for row in self.connection.execute("PRAGMA table_info(document_versions)").fetchall()
+        }
+        if "valid_until" not in version_columns:
+            self.connection.execute("ALTER TABLE document_versions ADD COLUMN valid_until TEXT")
+        if "is_current" not in version_columns:
+            self.connection.execute(
+                "ALTER TABLE document_versions ADD COLUMN is_current INTEGER NOT NULL DEFAULT 1"
+            )
+        if "is_test" not in version_columns:
+            self.connection.execute(
+                "ALTER TABLE document_versions ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0"
+            )
+        if "is_deleted" not in version_columns:
+            self.connection.execute(
+                "ALTER TABLE document_versions ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0"
+            )
+        self.connection.execute(
+            "CREATE INDEX IF NOT EXISTS documents_by_stream ON documents(stream_key)"
+        )
 
     def close(self) -> None:
         self.connection.close()
@@ -124,20 +157,26 @@ class DocumentRegistry:
         *,
         published_date: str | None = None,
         fetched_at: str | None = None,
+        valid_until: str | None = None,
+        is_current: bool = True,
+        is_test: bool = False,
     ) -> VersionResult:
         fetched_at = fetched_at or _now()
         with self.connection:
             self.connection.execute(
                 """INSERT INTO documents
-                (document_id, source_id, source_url, agency, document_type, hazard_type, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                (document_id, source_id, source_url, agency, document_type, hazard_type, temporal_scope, stream_key, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(source_id) DO UPDATE SET
                     source_url=excluded.source_url,
                     agency=excluded.agency,
                     document_type=excluded.document_type,
-                    hazard_type=excluded.hazard_type""",
+                    hazard_type=excluded.hazard_type,
+                    temporal_scope=COALESCE(excluded.temporal_scope, documents.temporal_scope),
+                    stream_key=COALESCE(excluded.stream_key, documents.stream_key)""",
                 (identity.source_id, identity.source_id, identity.source_url, identity.agency,
-                 identity.document_type, identity.hazard_type, fetched_at),
+                 identity.document_type, identity.hazard_type, identity.temporal_scope,
+                 identity.stream_key, fetched_at),
             )
             existing = self.connection.execute(
                 """SELECT * FROM document_versions
@@ -154,10 +193,10 @@ class DocumentRegistry:
             ).fetchone()[0]
             cursor = self.connection.execute(
                 """INSERT INTO document_versions
-                (document_id, version_number, content_hash, status, published_date, fetched_at)
-                VALUES (?, ?, ?, ?, ?, ?)""",
+                (document_id, version_number, content_hash, status, published_date, fetched_at, valid_until, is_current, is_test)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (identity.source_id, latest + 1, content_hash_value, VersionStatus.PENDING,
-                 published_date, fetched_at),
+                 published_date, fetched_at, valid_until, int(is_current), int(is_test)),
             )
             return VersionResult(identity.source_id, cursor.lastrowid, latest + 1,
                                  content_hash_value, VersionStatus.PENDING, True)
@@ -167,7 +206,7 @@ class DocumentRegistry:
         with self.connection:
             if status is VersionStatus.INDEXED:
                 self.connection.execute(
-                    "UPDATE document_versions SET status='superseded' WHERE document_id = "
+                    "UPDATE document_versions SET status='superseded', is_current=0 WHERE document_id = "
                     "(SELECT document_id FROM document_versions WHERE version_id=?) AND status='indexed'",
                     (version_id,),
                 )
@@ -198,12 +237,15 @@ class DocumentRegistry:
             ).fetchone()
             if row is None:
                 raise KeyError(f"Unknown version_id: {version_id}")
+            self.connection.execute(
+                "DELETE FROM document_chunks WHERE version_id=?", (version_id,)
+            )
             self.connection.executemany(
                 "INSERT INTO document_chunks(version_id, pinecone_vector_id) VALUES (?, ?)",
                 [(version_id, vector_id) for vector_id in ids],
             )
             self.connection.execute(
-                "UPDATE document_versions SET status='superseded' "
+                "UPDATE document_versions SET status='superseded', is_current=0 "
                 "WHERE document_id=? AND status='indexed'", (row["document_id"],)
             )
             self.connection.execute(
@@ -359,8 +401,111 @@ class DocumentRegistry:
                 "DELETE FROM worker_locks WHERE lock_key=? AND owner=?", (lock_key, owner)
             )
 
+    def retire_prior_stream_versions(self, stream_key: str, keep_document_id: str) -> list[str]:
+        """Mark prior active versions in the same stream non-current and return their vector IDs."""
+        with self.connection:
+            rows = self.connection.execute(
+                """SELECT dv.version_id
+                   FROM document_versions dv
+                   JOIN documents d ON d.document_id = dv.document_id
+                   WHERE d.stream_key = ? AND d.document_id != ?
+                     AND dv.status = 'indexed' AND dv.is_deleted = 0""",
+                (stream_key, keep_document_id),
+            ).fetchall()
+            if not rows:
+                return []
+            version_ids = [int(row["version_id"]) for row in rows]
+            placeholders = ",".join("?" for _ in version_ids)
+            chunk_rows = self.connection.execute(
+                f"SELECT pinecone_vector_id FROM document_chunks WHERE version_id IN ({placeholders})",
+                version_ids,
+            ).fetchall()
+            self.connection.execute(
+                f"UPDATE document_versions SET status='superseded', is_current=0 WHERE version_id IN ({placeholders})",
+                version_ids,
+            )
+            return [row[0] for row in chunk_rows]
+
+    def mark_version_lifecycle(
+        self,
+        version_id: int,
+        *,
+        status: VersionStatus | None = None,
+        is_current: bool | None = None,
+        is_deleted: bool | None = None,
+        valid_until: str | None = None,
+        published_date: str | None = None,
+    ) -> None:
+        """Update lifecycle fields on a version during migration or cleanup."""
+        updates: list[str] = []
+        params: list[object] = []
+        if status is not None:
+            updates.append("status=?")
+            params.append(status)
+        if is_current is not None:
+            updates.append("is_current=?")
+            params.append(int(is_current))
+        if is_deleted is not None:
+            updates.append("is_deleted=?")
+            params.append(int(is_deleted))
+        if valid_until is not None:
+            updates.append("valid_until=?")
+            params.append(valid_until)
+        if published_date is not None:
+            updates.append("published_date=?")
+            params.append(published_date)
+        if not updates:
+            return
+        params.append(version_id)
+        with self.connection:
+            self.connection.execute(
+                f"UPDATE document_versions SET {', '.join(updates)} WHERE version_id=?",
+                params,
+            )
+
+    def update_document_metadata(
+        self,
+        document_id: str,
+        *,
+        agency: str | None = None,
+        temporal_scope: str | None = None,
+        stream_key: str | None = None,
+    ) -> None:
+        updates: list[str] = []
+        params: list[object] = []
+        if agency is not None:
+            updates.append("agency=?")
+            params.append(agency)
+        if temporal_scope is not None:
+            updates.append("temporal_scope=?")
+            params.append(temporal_scope)
+        if stream_key is not None:
+            updates.append("stream_key=?")
+            params.append(stream_key)
+        if not updates:
+            return
+        params.append(document_id)
+        with self.connection:
+            self.connection.execute(
+                f"UPDATE documents SET {', '.join(updates)} WHERE document_id=?",
+                params,
+            )
+
     @staticmethod
     def _version(row: sqlite3.Row) -> DocumentVersion:
-        return DocumentVersion(row["version_id"], row["document_id"], row["version_number"],
-                               row["content_hash"], VersionStatus(row["status"]), row["published_date"],
-                               row["fetched_at"], row["indexed_at"], row["error_message"])
+        keys = row.keys()
+        return DocumentVersion(
+            row["version_id"],
+            row["document_id"],
+            row["version_number"],
+            row["content_hash"],
+            VersionStatus(row["status"]),
+            row["published_date"],
+            row["fetched_at"],
+            row["indexed_at"],
+            row["error_message"],
+            row["valid_until"] if "valid_until" in keys else None,
+            bool(row["is_current"]) if "is_current" in keys else True,
+            bool(row["is_test"]) if "is_test" in keys else False,
+            bool(row["is_deleted"]) if "is_deleted" in keys else False,
+        )

@@ -16,6 +16,7 @@ from backend.app.document_management.registry_models import DocumentIdentity
 from backend.app.rag.html_ingestion import document_chunks, extract_url_document
 from backend.app.rag.index_pdfs import collect_pdf_chunks
 from backend.app.rag.retrieval import index_chunks
+from backend.app.services.temporal import compute_valid_until, now_manila, parse_date_to_manila, to_epoch_seconds
 
 from .adapters.base import SourceAdapter, fetch_source
 from .models import DiscoveredDocument, DiscoveryResult
@@ -107,6 +108,8 @@ class SourceChecker:
             agency=agency,
             document_type=document.document_type,
             hazard_type=document.hazard_type or ("volcano" if agency == "PHIVOLCS" else None),
+            temporal_scope=document.temporal_scope,
+            stream_key=document.stream_key,
         )
         if document.document_type == "report" or document.source_url.lower().split("?", 1)[0].endswith(".pdf"):
             response = fetch_source(
@@ -127,6 +130,21 @@ class SourceChecker:
             chunks = document_chunks(html)
         if not chunks:
             raise ValueError("no usable chunks extracted")
+        resolved_scope = document.temporal_scope or (
+            "volcano_bulletin" if agency == "PHIVOLCS" else "daily_forecast" if agency == "PAGASA" else None
+        )
+        anchor_date_str = document.published_date or chunks[0].published_date or chunks[0].date or document.bulletin_date
+        parsed_dt = parse_date_to_manila(anchor_date_str) or now_manila()
+        resolved_published_date = parsed_dt.date().isoformat()
+        resolved_published_ts = chunks[0].published_ts or to_epoch_seconds(parsed_dt)
+        resolved_valid_dt = (
+            parse_date_to_manila(chunks[0].valid_until)
+            if chunks[0].valid_until
+            else compute_valid_until(temporal_scope=resolved_scope, issued_at=parsed_dt)
+        )
+        resolved_valid_until = resolved_valid_dt.isoformat() if resolved_valid_dt else None
+        resolved_valid_ts = int(resolved_valid_dt.timestamp()) if resolved_valid_dt else None
+
         chunks = [
             replace(
                 chunk,
@@ -136,7 +154,13 @@ class SourceChecker:
                 volcano_name=chunk.volcano_name or document.volcano_name,
                 hazard_type=chunk.hazard_type or document.hazard_type,
                 document_type=chunk.document_type or document.document_type,
-                published_date=chunk.published_date or document.published_date,
+                published_date=chunk.published_date or resolved_published_date,
+                published_ts=chunk.published_ts or resolved_published_ts,
+                valid_until=chunk.valid_until or resolved_valid_until,
+                valid_until_ts=chunk.valid_until_ts or resolved_valid_ts,
+                temporal_scope=chunk.temporal_scope or resolved_scope,
+                is_current=True if chunk.is_current is None else chunk.is_current,
+                is_active=True,
                 bulletin_id=chunk.bulletin_id or document.bulletin_id,
                 bulletin_date=chunk.bulletin_date or document.bulletin_date,
                 language=chunk.language or document.language,
@@ -149,6 +173,11 @@ class SourceChecker:
         writer = self.vector_writer or IndexerWriter(self.indexer)
         manager = IngestionManager(self.registry, writer)
         result = manager.ingest(
-            identity, chunks, [], published_date=document.published_date
+            identity,
+            chunks,
+            [],
+            published_date=resolved_published_date,
+            valid_until=resolved_valid_until,
+            is_current=True,
         )
         return "skipped" if not result.created else "processed"

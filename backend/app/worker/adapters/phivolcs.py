@@ -9,6 +9,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from backend.app.rag.html_ingestion import canonicalize_url
+from backend.app.services.temporal import parse_date_to_manila
 
 from ..models import DiscoveredDocument, DiscoveryResult
 
@@ -74,13 +75,15 @@ class PhivolcsWovodatAdapter:
             card_text = " ".join(anchor.stripped_strings)
             volcano_name = self._volcano_name(card_text, route)
             bulletin_date = self._bulletin_date(card_text)
+            parsed_bulletin = parse_date_to_manila(bulletin_date)
+            published_date = parsed_bulletin.date().isoformat() if parsed_bulletin else None
             title = card_text or f"{volcano_name or 'Volcano'} volcano bulletin"
             document = DiscoveredDocument(
                 source_url=url,
                 title=title,
                 document_type="volcano bulletin",
                 hazard_type="volcano",
-                published_date=None,
+                published_date=published_date,
                 content_type="text/html",
                 source_key=source_key,
                 volcano_name=volcano_name,
@@ -88,6 +91,8 @@ class PhivolcsWovodatAdapter:
                 bulletin_date=bulletin_date,
                 language=language,
                 verify=self.verify,
+                temporal_scope="volcano_bulletin",
+                stream_key=f"PHIVOLCS:volcano:{route}",
             )
             discovered[source_key] = document
 

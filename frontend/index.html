@@ -67,14 +67,8 @@
               <div class="evidence-strength" id="evidence-strength"><span>Evidence strength</span><b><i></i><i></i><i></i><i></i></b><small>Strong - 3 sources</small></div>
             </section>
             <p class="evacuation-warning" id="evacuation-warning"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.5" r=".8" class="info-dot"/></svg>Always follow instructions from your local government unit and NDRRMC when deciding whether to evacuate.</p>
-            <section class="why-card" id="why-card"><h2>Why this verdict?</h2><p id="result-explanation"></p><div class="claim-comparison" hidden><div><h3>What the claim says</h3><ul><li>Claim submitted for evaluation</li></ul></div><div><h3>What the official sources say</h3><ul><li>See the evidence cards below.</li></ul></div></div></section>
-            <section class="supporting-sources" id="supporting-sources"><h2>Supporting Evidence</h2><div class="evidence-list" id="evidence-list"></div>
-              <div hidden>
-              <article><img class="source-seal" src="assets/agencies/pagasa.png" alt=""><div><h3>Tropical Cyclone Bulletin — Latest Advisory</h3><p>PAGASA · Official agency · Oct 16, 2026</p></div><a href="https://www.pagasa.dost.gov.ph/" target="_blank" rel="noreferrer">Open source <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg></a></article>
-              <article><img class="source-seal" src="assets/agencies/ndrrmc.png" alt=""><div><h3>Situational Report — Typhoon Response</h3><p>NDRRMC · Official agency · Oct 16, 2026</p></div><a href="https://ndrrmc.gov.ph/" target="_blank" rel="noreferrer">Open source <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg></a></article>
-              <article><img class="source-seal batangas-seal" src="assets/agencies/batangas-city-seal.png" alt=""><div><h3>Batangas City Advisory on Preventive Evacuation</h3><p>Local government · Official page · Oct 16, 2026</p></div><a href="#emergency">Open source <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg></a></article>
-              </div>
-            </section>
+            <section class="why-card" id="why-card"><h2>Why this verdict?</h2><p id="result-explanation"></p><div class="claim-comparison" id="claim-comparison" hidden><div><h3>What the claim says</h3><ul id="claim-points"></ul></div><div><h3>What official sources say</h3><ul id="source-points"></ul></div></div></section>
+            <section class="supporting-sources" id="supporting-sources"><h2>Supporting sources</h2><div class="evidence-list" id="evidence-list"></div></section>
             <section class="share-panel"><div><h2>Before you share</h2><p>Help stop it from spreading. Share the verdict instead of the original post.</p></div><div class="share-actions"><button class="button button-primary" id="copy-verdict" type="button">Copy verdict summary</button><button class="button button-secondary" id="share-result" type="button">Share result link</button><button class="button button-secondary" id="save-result" type="button">Save as image</button></div></section>
             <p class="result-disclaimer">TAMA RAW? helps you evaluate information; it is not the final authority on whether a disaster claim is true. Results can be incomplete when situations are developing. For safety decisions, always consult PAGASA, PHIVOLCS, NDRRMC or your local government unit.</p>
           </div>
@@ -89,12 +83,46 @@
         </div>
       </section>
 
-      <div class="loading-overlay" id="loading-overlay" role="status" aria-live="polite" hidden>
-        <section class="loading-card" aria-labelledby="loading-title">
-          <span class="loading-badge">Loading State</span>
+      <div class="loading-overlay" id="loading-overlay" role="dialog" aria-modal="true" aria-labelledby="loading-title" aria-describedby="loading-status" hidden>
+        <section class="loading-card" id="loading-card">
+          <span class="loading-badge" id="loading-badge">Verifying Claim</span>
           <h2 id="loading-title">Checking your claim...</h2>
-          <div class="loading-progress" role="progressbar" aria-label="Checking your claim" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62"><span></span></div>
-          <ol class="loading-steps"><li class="complete"><span aria-hidden="true"><svg viewBox="0 0 18 18"><path d="m3.5 9.5 3.2 3.2 7.8-8"/></svg></span>Reading the claim and its context</li><li class="complete"><span aria-hidden="true"><svg viewBox="0 0 18 18"><path d="m3.5 9.5 3.2 3.2 7.8-8"/></svg></span>Cross-checking PAGASA, PHIVOLCS, NDRRMC and news</li><li><span aria-hidden="true"></span>Preparing the verdict and evidence</li></ol>
+          <p class="loading-status" id="loading-status" role="status" aria-live="polite">Starting verification workflow...</p>
+          <div class="loading-progress is-loading" id="loading-progress" aria-hidden="true"><span></span></div>
+          <ol class="loading-steps" id="loading-steps">
+            <li data-stage="reading_claim" data-state="pending">
+              <span class="step-marker" aria-hidden="true"></span>
+              <div class="step-copy">
+                <strong class="step-title">Reading claim</strong>
+                <small class="step-detail">Receiving and validating the submitted claim</small>
+              </div>
+            </li>
+            <li data-stage="gathering_evidence" data-state="pending">
+              <span class="step-marker" aria-hidden="true"></span>
+              <div class="step-copy">
+                <strong class="step-title">Gathering evidence</strong>
+                <small class="step-detail">Searching PAGASA, PHIVOLCS, NDRRMC, and live web sources</small>
+              </div>
+            </li>
+            <li data-stage="analyzing_evidence" data-state="pending">
+              <span class="step-marker" aria-hidden="true"></span>
+              <div class="step-copy">
+                <strong class="step-title">Analyzing evidence</strong>
+                <small class="step-detail">Evaluating retrieved sources with Gemini AI</small>
+              </div>
+            </li>
+            <li data-stage="preparing_verdict" data-state="pending">
+              <span class="step-marker" aria-hidden="true"></span>
+              <div class="step-copy">
+                <strong class="step-title">Preparing verdict</strong>
+                <small class="step-detail">Formatting verdict, comparison, and supporting evidence</small>
+              </div>
+            </li>
+          </ol>
+          <div class="loading-actions" id="loading-actions" hidden>
+            <button class="button button-primary" id="loading-retry" type="button">Try again</button>
+            <button class="button button-secondary" id="loading-cancel" type="button">Cancel / Edit claim</button>
+          </div>
         </section>
       </div>
 

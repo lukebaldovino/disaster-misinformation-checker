@@ -1,4 +1,4 @@
-import { checkClaim, ApiError } from './api.js';
+import { checkClaimStream, ApiError } from './api.js';
 import { renderAssessment } from './result-renderer.js';
 
  const hazardData = {
@@ -19,33 +19,222 @@ import { renderAssessment } from './result-renderer.js';
     }));
     $$('.example-chip').forEach(chip => chip.addEventListener('click', () => { claimInput.value = chip.textContent; claimInput.focus(); }));
 
-    $('#claim-form').addEventListener('submit', async event => {
-      event.preventDefault();
-      const claim = claimInput.value.trim();
-      if (!claim) { $('#form-message').textContent = 'Enter a claim.'; claimInput.focus(); return; }
+    const DEFAULT_STAGE_DETAILS = {
+      reading_claim: 'Receiving and validating the submitted claim',
+      gathering_evidence: 'Searching PAGASA, PHIVOLCS, NDRRMC, and live web sources',
+      analyzing_evidence: 'Evaluating retrieved sources with Gemini AI',
+      preparing_verdict: 'Formatting verdict, comparison, and supporting evidence',
+    };
+    let activeAbortController = null;
+    let lastSubmittedClaim = '';
+    let currentStage = 'reading_claim';
+
+    function createStepIcon(state) {
+      if (state !== 'complete' && state !== 'failed') {
+        return null;
+      }
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 18 18');
+      svg.setAttribute('aria-hidden', 'true');
+      if (state === 'complete') {
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', 'm3.5 9.5 3.2 3.2 7.8-8');
+        svg.append(path);
+      } else {
+        const line1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        line1.setAttribute('d', 'M9 4.5v5.5');
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        dot.setAttribute('d', 'M9 13.2h.01');
+        svg.append(line1, dot);
+      }
+      return svg;
+    }
+
+    function setStepState(stepEl, state, detail) {
+      stepEl.classList.remove('is-active', 'complete', 'failed');
+      stepEl.dataset.state = state;
+      if (state === 'in_progress') {
+        stepEl.classList.add('is-active');
+        stepEl.setAttribute('aria-current', 'step');
+      } else {
+        stepEl.removeAttribute('aria-current');
+        if (state === 'completed' || state === 'complete') {
+          stepEl.classList.add('complete');
+        } else if (state === 'failed') {
+          stepEl.classList.add('failed');
+        }
+      }
+
+      const marker = $('.step-marker', stepEl);
+      marker.replaceChildren();
+      const icon = createStepIcon(state === 'completed' ? 'complete' : state);
+      if (icon) {
+        marker.append(icon);
+      }
+
+      const detailEl = $('.step-detail', stepEl);
+      if (detailEl && typeof detail === 'string' && detail.trim()) {
+        detailEl.textContent = detail;
+      }
+    }
+
+    function resetLoadingCard() {
+      currentStage = 'reading_claim';
+      const badge = $('#loading-badge');
+      const statusEl = $('#loading-status');
+      const progressEl = $('#loading-progress');
+
+      badge.textContent = 'Verifying Claim';
+      badge.classList.remove('is-complete', 'is-failed');
+      $('#loading-title').textContent = 'Checking your claim...';
+      statusEl.textContent = 'Starting verification workflow...';
+      statusEl.classList.remove('is-complete', 'is-failed');
+      progressEl.classList.remove('is-complete', 'is-failed');
+      progressEl.classList.add('is-loading');
+      $('#loading-actions').hidden = true;
+
+      $$('#loading-steps li').forEach(stepEl => {
+        const stage = stepEl.dataset.stage;
+        setStepState(stepEl, 'pending', DEFAULT_STAGE_DETAILS[stage] || '');
+      });
+    }
+
+    function updateLoadingStage(event) {
+      if (!event || typeof event.stage !== 'string') {
+        return;
+      }
+      const stepEl = $(`#loading-steps li[data-stage="${event.stage}"]`);
+      if (!stepEl) {
+        return;
+      }
+      if (event.status === 'in_progress') {
+        currentStage = event.stage;
+      }
+      setStepState(stepEl, event.status, event.detail);
+
+      if (typeof event.detail === 'string' && event.detail.trim()) {
+        $('#loading-status').textContent = event.detail;
+      }
+    }
+
+    function setLoadingComplete() {
+      const badge = $('#loading-badge');
+      const statusEl = $('#loading-status');
+      const progressEl = $('#loading-progress');
+      badge.textContent = 'Verification Complete';
+      badge.classList.remove('is-failed');
+      badge.classList.add('is-complete');
+      $('#loading-title').textContent = 'Verdict ready';
+      statusEl.textContent = 'All verification stages completed.';
+      statusEl.classList.remove('is-failed');
+      statusEl.classList.add('is-complete');
+      progressEl.classList.remove('is-loading', 'is-failed');
+      progressEl.classList.add('is-complete');
+      $$('#loading-steps li').forEach(stepEl => {
+        if (stepEl.dataset.state !== 'complete' && stepEl.dataset.state !== 'completed') {
+          setStepState(stepEl, 'complete');
+        }
+      });
+    }
+
+    function setLoadingFailed(message, failedStage) {
+      const targetStage = failedStage || currentStage || 'reading_claim';
+      const badge = $('#loading-badge');
+      const statusEl = $('#loading-status');
+      const progressEl = $('#loading-progress');
+      const stepEl = $(`#loading-steps li[data-stage="${targetStage}"]`);
+
+      badge.textContent = 'Check Failed';
+      badge.classList.remove('is-complete');
+      badge.classList.add('is-failed');
+      $('#loading-title').textContent = 'Could not complete check';
+      statusEl.textContent = message;
+      statusEl.classList.remove('is-complete');
+      statusEl.classList.add('is-failed');
+      progressEl.classList.remove('is-loading', 'is-complete');
+      progressEl.classList.add('is-failed');
+
+      if (stepEl) {
+        setStepState(stepEl, 'failed', message);
+      }
+
+      $('#loading-actions').hidden = false;
+      $('#loading-retry').focus();
+    }
+
+    function closeLoadingOverlay({ focusInput = true } = {}) {
+      if (activeAbortController) {
+        activeAbortController.abort();
+        activeAbortController = null;
+      }
+      $('#loading-overlay').hidden = true;
+      $('.check-button').disabled = false;
+      claimInput.disabled = false;
+      if (focusInput) {
+        claimInput.focus();
+      }
+    }
+
+    async function runClaimCheck(claim) {
+      lastSubmittedClaim = claim;
       $('#form-message').textContent = '';
       $('#result-view').hidden = true;
       const submitButton = $('.check-button');
       submitButton.disabled = true;
       claimInput.disabled = true;
+      resetLoadingCard();
       $('#loading-overlay').hidden = false;
       $('#loading-overlay').scrollTop = 0;
+
+      if (activeAbortController) {
+        activeAbortController.abort();
+      }
+      const controller = new AbortController();
+      activeAbortController = controller;
+
       try {
-        const assessment = await checkClaim(claim);
+        const assessment = await checkClaimStream(claim, {
+          onStage: updateLoadingStage,
+          signal: controller.signal,
+        });
+        setLoadingComplete();
+        const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!prefersReduced) {
+          await new Promise(resolve => setTimeout(resolve, 220));
+        }
+        closeLoadingOverlay({ focusInput: false });
         renderAssessment(assessment);
         $('#result-title').focus();
-        $('#result-view').scrollIntoView({behavior:'smooth', block:'start'});
+        $('#result-view').scrollIntoView({ behavior: 'smooth', block: 'start' });
       } catch (error) {
+        if (error && error.name === 'AbortError') {
+          return;
+        }
         const message = error instanceof ApiError
           ? error.message
           : 'The claim could not be checked right now. Please try again.';
-        $('#form-message').textContent = message;
-        claimInput.focus();
+        const failedStage = error instanceof ApiError ? error.stage : null;
+        setLoadingFailed(message, failedStage);
       } finally {
-        $('#loading-overlay').hidden = true;
-        submitButton.disabled = false;
-        claimInput.disabled = false;
+        if (activeAbortController === controller) {
+          activeAbortController = null;
+        }
       }
+    }
+
+    $('#claim-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const claim = claimInput.value.trim();
+      if (!claim) { $('#form-message').textContent = 'Enter a claim.'; claimInput.focus(); return; }
+      await runClaimCheck(claim);
+    });
+    $('#loading-retry').addEventListener('click', () => {
+      if (lastSubmittedClaim) {
+        runClaimCheck(lastSubmittedClaim);
+      }
+    });
+    $('#loading-cancel').addEventListener('click', () => {
+      closeLoadingOverlay({ focusInput: true });
     });
     $('#copy-verdict').addEventListener('click', async () => { const text = `${$('#result-title').textContent}: ${$('#verdict-copy').textContent}`; try { await navigator.clipboard.writeText(text); $('#copy-verdict').textContent = 'Copied'; } catch { $('#copy-verdict').textContent = text; } });
     $('#share-result').addEventListener('click', async () => { try { await navigator.clipboard.writeText(location.href.split('#')[0] + '#result-view'); $('#share-result').textContent = 'Link copied'; } catch { location.hash = 'result-view'; } });

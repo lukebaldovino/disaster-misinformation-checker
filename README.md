@@ -155,7 +155,7 @@ Set `TAMARAW_CORS_ORIGINS` to a comma-separated list when using another
 frontend origin:
 
 ```powershell
-$env:TAMARAW_CORS_ORIGINS="http://127.0.0.1:5500,http://localhost:5500"
+$env:TAMARAW_CORS_ORIGINS="http://127.0.0.1:5500"
 ```
 to run frontend:
 ```powershell
