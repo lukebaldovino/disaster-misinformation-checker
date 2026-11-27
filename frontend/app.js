@@ -1,5 +1,5 @@
 import { checkClaimStream, ApiError } from './api.js';
-import { renderAssessment } from './result-renderer.js';
+import { renderAssessment, renderRejection } from './result-renderer.js';
 
 const hazardData = {
   typhoon: { title: 'What to know about typhoons', desc: 'A typhoon brings strong winds, heavy rain, floods, and storm surge. Warnings are issued by PAGASA and updated through the day, so read the latest bulletin, not a screenshot of an old one.', scale: 'Wind signal ladder', rows: [['Signal 1', 'Minimal to minor threat', 'mint'], ['Signal 2', 'Minor to moderate threat', 'yellow'], ['Signal 3', 'Moderate to significant threat', 'peach'], ['Signal 4', 'Significant to extreme threat', 'pink'], ['Signal 5', 'Extreme threat to life and property', 'red']], ref: 'Read the full definitions on PAGASA', url: 'https://www.pagasa.dost.gov.ph/learning-tools/tropical-cyclone-wind-signal', image: 'Typhoon track map or infographic', tips: null, phases: [['BEFORE', 'Follow PAGASA bulletins', 'Know your barangay evacuation center', 'Charge phones and power banks', 'Prepare your go-bag and documents'], ['DURING', 'Stay indoors away from windows', 'Follow orders from your LGU', 'Avoid floodwater and fallen lines', 'Verify before you forward'], ['AFTER', 'Wait for the all-clear', 'Check on neighbors safely', 'Report damage to your LGU', 'Boil or treat water if advised']], checklist: ['Drinking water', 'Ready-to-eat food', 'First-aid kit', 'Flashlight and batteries', 'Radio', 'Important documents', 'Medicines', 'Whistle and cash'], myth: 'Rumors we see every typhoon season', myths: ['“Signal No. 5 was raised” — screenshots of old bulletins', '“Dam gates will open at midnight” — unsigned notices', '“Classes suspended” — posts not from the DepEd or your LGU'], referrer: 'PAGASA' },
@@ -20,7 +20,7 @@ modeButtons.forEach(button => button.addEventListener('click', () => {
 $$('.example-chip').forEach(chip => chip.addEventListener('click', () => { claimInput.value = chip.textContent; claimInput.focus(); }));
 
 const DEFAULT_STAGE_DETAILS = {
-  reading_claim: 'Receiving and validating the submitted claim',
+  reading_claim: 'Validating claim length, safety, and disaster relevance',
   gathering_evidence: 'Searching PAGASA, PHIVOLCS, NDRRMC, and live web sources',
   analyzing_evidence: 'Evaluating retrieved sources with Gemini AI',
   preparing_verdict: 'Formatting verdict, comparison, and supporting evidence',
@@ -29,8 +29,8 @@ let activeAbortController = null;
 let lastSubmittedClaim = '';
 let currentStage = 'reading_claim';
 
-function createStepIcon(state) {
-  if (state !== 'complete' && state !== 'failed') {
+function createStepIcon(state, stage) {
+  if (state !== 'complete' && state !== 'failed' && state !== 'skipped') {
     return null;
   }
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -40,6 +40,16 @@ function createStepIcon(state) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', 'm3.5 9.5 3.2 3.2 7.8-8');
     svg.append(path);
+  } else if (state === 'skipped') {
+    const dash = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    dash.setAttribute('d', 'M5 9h8');
+    svg.append(dash);
+  } else if (stage === 'reading_claim') {
+    const line1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    line1.setAttribute('d', 'M4.5 4.5l9 9');
+    const line2 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    line2.setAttribute('d', 'M13.5 4.5l-9 9');
+    svg.append(line1, line2);
   } else {
     const line1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     line1.setAttribute('d', 'M9 4.5v5.5');
@@ -51,7 +61,7 @@ function createStepIcon(state) {
 }
 
 function setStepState(stepEl, state, detail) {
-  stepEl.classList.remove('is-active', 'complete', 'failed');
+  stepEl.classList.remove('is-active', 'complete', 'failed', 'skipped');
   stepEl.dataset.state = state;
   if (state === 'in_progress') {
     stepEl.classList.add('is-active');
@@ -62,12 +72,14 @@ function setStepState(stepEl, state, detail) {
       stepEl.classList.add('complete');
     } else if (state === 'failed') {
       stepEl.classList.add('failed');
+    } else if (state === 'skipped') {
+      stepEl.classList.add('skipped');
     }
   }
 
   const marker = $('.step-marker', stepEl);
   marker.replaceChildren();
-  const icon = createStepIcon(state === 'completed' ? 'complete' : state);
+  const icon = createStepIcon(state === 'completed' ? 'complete' : state, stepEl.dataset.stage);
   if (icon) {
     marker.append(icon);
   }
@@ -91,6 +103,7 @@ function resetLoadingCard() {
   statusEl.classList.remove('is-complete', 'is-failed');
   progressEl.classList.remove('is-complete', 'is-failed');
   progressEl.classList.add('is-loading');
+  $('#loading-retry').hidden = false;
   $('#loading-actions').hidden = true;
 
   $$('#loading-steps li').forEach(stepEl => {
@@ -137,6 +150,37 @@ function setLoadingComplete() {
   });
 }
 
+function setLoadingRejected(rejection) {
+  const badge = $('#loading-badge');
+  const statusEl = $('#loading-status');
+  const progressEl = $('#loading-progress');
+  const isUnsafe = rejection.reason_code === 'UNSAFE_INPUT';
+
+  badge.textContent = isUnsafe ? 'Submission Rejected' : 'Out of Scope';
+  badge.classList.remove('is-complete');
+  badge.classList.add('is-failed');
+  $('#loading-title').textContent = rejection.title;
+  statusEl.textContent = rejection.explanation;
+  statusEl.classList.remove('is-complete');
+  statusEl.classList.add('is-failed');
+  progressEl.classList.remove('is-loading', 'is-complete');
+  progressEl.classList.add('is-failed');
+
+  $$('#loading-steps li').forEach(stepEl => {
+    if (stepEl.dataset.stage === 'reading_claim' && stepEl.dataset.state !== 'failed') {
+      setStepState(stepEl, 'failed', rejection.title);
+    } else if (stepEl.dataset.stage !== 'reading_claim' && stepEl.dataset.state !== 'skipped') {
+      setStepState(stepEl, 'skipped', 'Skipped');
+    }
+  });
+
+  if (isUnsafe) {
+    $('#loading-retry').hidden = true;
+    $('#loading-actions').hidden = false;
+    $('#loading-cancel').focus();
+  }
+}
+
 function setLoadingFailed(message, failedStage) {
   const targetStage = failedStage || currentStage || 'reading_claim';
   const badge = $('#loading-badge');
@@ -158,6 +202,7 @@ function setLoadingFailed(message, failedStage) {
     setStepState(stepEl, 'failed', message);
   }
 
+  $('#loading-retry').hidden = false;
   $('#loading-actions').hidden = false;
   $('#loading-retry').focus();
 }
@@ -193,17 +238,31 @@ async function runClaimCheck(claim) {
   activeAbortController = controller;
 
   try {
-    const assessment = await checkClaimStream(claim, {
+    const outcome = await checkClaimStream(claim, {
       onStage: updateLoadingStage,
       signal: controller.signal,
     });
-    setLoadingComplete();
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (outcome.status === 'REJECTED') {
+      setLoadingRejected(outcome);
+      if (outcome.reason_code === 'UNRELATED') {
+        if (!prefersReduced) {
+          await new Promise(resolve => setTimeout(resolve, 280));
+        }
+        closeLoadingOverlay({ focusInput: false });
+        renderRejection(outcome);
+        $('#result-title').focus();
+        $('#result-view').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
+
+    setLoadingComplete();
     if (!prefersReduced) {
       await new Promise(resolve => setTimeout(resolve, 220));
     }
     closeLoadingOverlay({ focusInput: false });
-    renderAssessment(assessment);
+    renderAssessment(outcome);
     $('#result-title').focus();
     $('#result-view').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
@@ -225,7 +284,21 @@ async function runClaimCheck(claim) {
 $('#claim-form').addEventListener('submit', async event => {
   event.preventDefault();
   const claim = claimInput.value.trim();
-  if (!claim) { $('#form-message').textContent = 'Enter a claim.'; claimInput.focus(); return; }
+  if (!claim) {
+    $('#form-message').textContent = 'Enter a claim.';
+    claimInput.focus();
+    return;
+  }
+  if (claim.length < 5) {
+    $('#form-message').textContent = 'Please enter at least 5 characters.';
+    claimInput.focus();
+    return;
+  }
+  if (claim.length > 1000) {
+    $('#form-message').textContent = 'Claims cannot exceed 1,000 characters.';
+    claimInput.focus();
+    return;
+  }
   await runClaimCheck(claim);
 });
 $('#loading-retry').addEventListener('click', () => {

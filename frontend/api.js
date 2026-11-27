@@ -17,8 +17,14 @@ function getErrorMessage(payload, status) {
   if (payload && typeof payload.detail === 'string') {
     return payload.detail;
   }
+  if (status === 413) {
+    return 'Your submission is too large. Please keep claims within 1,000 characters.';
+  }
+  if (status === 429) {
+    return 'Too many verification requests. Please wait a moment and try again.';
+  }
   if (status === 422) {
-    return 'Please enter a valid disaster-related claim.';
+    return 'Please enter a valid disaster-related claim (5 to 1,000 characters).';
   }
   if (status === 503) {
     return 'The AI verification service is temporarily busy. Please try again in a moment.';
@@ -28,6 +34,19 @@ function getErrorMessage(payload, status) {
 
 function isStringArray(value) {
   return Array.isArray(value) && value.every(item => typeof item === 'string');
+}
+
+function validateRejection(payload) {
+  const validReasons = ['UNRELATED', 'UNSAFE_INPUT'];
+  if (!payload || typeof payload !== 'object'
+      || payload.status !== 'REJECTED'
+      || !validReasons.includes(payload.reason_code)
+      || typeof payload.claim !== 'string'
+      || typeof payload.title !== 'string'
+      || typeof payload.explanation !== 'string') {
+    throw new ApiError('The backend returned an unexpected rejection response.');
+  }
+  return payload;
 }
 
 function validateAssessment(payload) {
@@ -89,6 +108,9 @@ export async function checkClaim(claim) {
 
   if (!response.ok) {
     throw new ApiError(getErrorMessage(payload, response.status), response.status);
+  }
+  if (payload && payload.status === 'REJECTED') {
+    return validateRejection(payload);
   }
   return validateAssessment(payload);
 }
@@ -162,6 +184,7 @@ export async function checkClaimStream(claim, { onStage, signal } = {}) {
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
   let finalAssessment = null;
+  let finalRejection = null;
 
   const handleParsed = parsed => {
     if (!parsed) {
@@ -175,6 +198,10 @@ export async function checkClaimStream(claim, { onStage, signal } = {}) {
     }
     if (parsed.event === 'result') {
       finalAssessment = validateAssessment(parsed.data);
+      return;
+    }
+    if (parsed.event === 'rejected') {
+      finalRejection = validateRejection(parsed.data);
       return;
     }
     if (parsed.event === 'error') {
@@ -204,6 +231,9 @@ export async function checkClaimStream(claim, { onStage, signal } = {}) {
     handleParsed(parseSseBlock(buffer));
   }
 
+  if (finalRejection) {
+    return finalRejection;
+  }
   if (!finalAssessment) {
     throw new ApiError('Verification ended before a verdict was received.');
   }

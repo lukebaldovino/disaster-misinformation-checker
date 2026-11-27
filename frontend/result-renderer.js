@@ -167,8 +167,13 @@ export function renderAssessment(assessment) {
     'verdict-supported',
     'verdict-contradicted',
     'verdict-insufficient',
+    'verdict-unrelated',
   );
   verdictBox.classList.add(verdict.className);
+  const eyebrow = verdictBox.querySelector('.eyebrow');
+  if (eyebrow) {
+    eyebrow.textContent = 'VERDICT';
+  }
   $('#result-claim').textContent = `“${assessment.claim}”`;
   $('#result-title').textContent = verdict.label;
   $('#verdict-copy').textContent = assessment.verdict_summary || assessment.explanation;
@@ -183,5 +188,34 @@ export function renderAssessment(assessment) {
   $('#why-card').hidden = false;
   renderComparison(assessment.comparison);
   renderSources(assessment.sources);
+  $('#result-view').hidden = false;
+}
+
+export function renderRejection(rejection) {
+  const verdictBox = $('#verdict-box');
+  verdictBox.classList.remove(
+    'verdict-supported',
+    'verdict-contradicted',
+    'verdict-insufficient',
+  );
+  verdictBox.classList.add('verdict-unrelated');
+  const eyebrow = verdictBox.querySelector('.eyebrow');
+  if (eyebrow) {
+    eyebrow.textContent = 'SCOPE CHECK';
+  }
+  $('#result-claim').textContent = `“${rejection.claim}”`;
+  $('#result-title').textContent = 'UNRELATED';
+  $('#verdict-copy').textContent = rejection.title;
+  $('#result-explanation').textContent = rejection.explanation;
+  $('#verdict-image').src = 'assets/icons/verdict-insufficient.png';
+  $('#verdict-image').alt = 'Unrelated submission';
+  $('#claim-type').textContent = 'SUBMISSION NOT CHECKED';
+  $('#claim-source').textContent = 'Source of claim: Claim text submitted';
+  $('#claim-checked-time').textContent = `Checked on ${new Date().toLocaleString()}`;
+  $('#evidence-strength').hidden = true;
+  $('#evacuation-warning').hidden = true;
+  $('#why-card').hidden = false;
+  $('#claim-comparison').hidden = true;
+  $('#supporting-sources').hidden = true;
   $('#result-view').hidden = false;
 }
