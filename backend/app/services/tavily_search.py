@@ -24,6 +24,9 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 MAX_RESULTS = 5
+MAX_QUERY_CHARS = 400
+MAX_TITLE_CHARS = 240
+MAX_SNIPPET_CHARS = 2500
 SEARCH_TIMEOUT_SECONDS = 10
 PREFERRED_DOMAINS = (
     "pagasa.dost.gov.ph",
@@ -43,9 +46,12 @@ class TavilySearchError(RuntimeError):
     """Raised when live evidence cannot be retrieved or normalized."""
 
 
-def _as_text(value: Any) -> str | None:
+def _as_text(value: Any, *, max_chars: int | None = None) -> str | None:
     if isinstance(value, str) and value.strip():
-        return value.strip()
+        cleaned = value.strip()
+        if max_chars is not None and len(cleaned) > max_chars:
+            return cleaned[: max_chars - 3].rstrip() + "..."
+        return cleaned
     return None
 
 
@@ -82,8 +88,10 @@ def _normalize_result(
     if not isinstance(result, Mapping):
         return None
 
-    text = _as_text(result.get("content")) or _as_text(result.get("snippet"))
-    url = _as_text(result.get("url"))
+    text = _as_text(result.get("content"), max_chars=MAX_SNIPPET_CHARS) or _as_text(
+        result.get("snippet"), max_chars=MAX_SNIPPET_CHARS
+    )
+    url = _as_text(result.get("url"), max_chars=500)
     if not text or not url:
         return None
 
@@ -104,8 +112,10 @@ def _normalize_result(
         and isfinite(raw_score)
         else None
     )
-    title = _as_text(result.get("title"))
-    raw_date = _as_text(result.get("published_date")) or _as_text(result.get("date"))
+    title = _as_text(result.get("title"), max_chars=MAX_TITLE_CHARS)
+    raw_date = _as_text(result.get("published_date"), max_chars=64) or _as_text(
+        result.get("date"), max_chars=64
+    )
     freshness_status, _, resolved_date = classify_evidence_freshness(
         date_str=raw_date,
         url=url,
@@ -158,8 +168,9 @@ def search_live_web(
         search_kwargs["end_date"] = profile.tavily_end_date
 
     try:
+        query_text = profile.tavily_query[:MAX_QUERY_CHARS].strip()
         response = TavilyClient(api_key=api_key).search(
-            profile.tavily_query,
+            query_text,
             **search_kwargs,
         )
     except Exception:

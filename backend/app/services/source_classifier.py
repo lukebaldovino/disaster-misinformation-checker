@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -86,7 +87,32 @@ _NEWS_DOMAINS: dict[str, str] = {
     "bbc.co.uk": "BBC News",
 }
 
-_MAX_COMBINED_TEXT_CHARS = 3000
+_MAX_COMBINED_TEXT_CHARS = 2500
+_MAX_MERGED_SOURCES = 8
+_MAX_TITLE_CHARS = 240
+_MAX_NAME_CHARS = 120
+_MAX_URL_CHARS = 500
+_MAX_META_FIELD_CHARS = 64
+
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_BOUNDARY_TAG_RE = re.compile(
+    r"</?\s*(?:untrusted_claim|untrusted_evidence|system|instruction|prompt)\b[^>]*>",
+    re.IGNORECASE,
+)
+
+
+def sanitize_untrusted_text(value: str, *, max_chars: int, collapse_whitespace: bool = False) -> str:
+    """Strip control chars, neutralize prompt delimiter tags, and bound length."""
+    cleaned = _CONTROL_CHAR_RE.sub("", value)
+    cleaned = _BOUNDARY_TAG_RE.sub("[redacted-tag]", cleaned)
+    if collapse_whitespace:
+        cleaned = " ".join(cleaned.split())
+    cleaned = cleaned.strip()
+    if len(cleaned) > max_chars:
+        if max_chars <= 3:
+            return cleaned[:max_chars]
+        return cleaned[: max_chars - 3].rstrip() + "..."
+    return cleaned
 
 
 @dataclass(frozen=True)
@@ -126,16 +152,20 @@ class MergedSource:
     age_days: int | None = None
 
 
-def _clean_text(value: str | None) -> str | None:
+def _clean_text(value: str | None, *, max_chars: int = 512) -> str | None:
     if not isinstance(value, str):
         return None
-    normalized = " ".join(value.split()).strip()
+    normalized = sanitize_untrusted_text(
+        value,
+        max_chars=max_chars,
+        collapse_whitespace=True,
+    )
     return normalized or None
 
 
 def sanitize_http_url(url: str | None) -> str | None:
     """Validate an HTTP/HTTPS URL without embedded credentials and strip tracking params."""
-    raw = _clean_text(url)
+    raw = _clean_text(url, max_chars=_MAX_URL_CHARS)
     if not raw:
         return None
 
@@ -353,7 +383,12 @@ def _append_unique_text(existing_texts: list[str], new_text: str) -> None:
 
 
 def _join_bounded_text(texts: Sequence[str], max_chars: int = _MAX_COMBINED_TEXT_CHARS) -> str:
-    combined = "\n---\n".join(texts)
+    sanitized_parts = [
+        sanitize_untrusted_text(part, max_chars=max_chars)
+        for part in texts
+        if isinstance(part, str) and part.strip()
+    ]
+    combined = "\n---\n".join(part for part in sanitized_parts if part)
     if len(combined) <= max_chars:
         return combined
     return combined[: max_chars - 3].rstrip() + "..."
@@ -419,13 +454,13 @@ def prepare_merged_sources(
             buckets[key] = {
                 "url": safe_url,
                 "domain": domain,
-                "agency": agency,
-                "title": _clean_text(item.title),
-                "date": _clean_text(item.date),
-                "document_type": _clean_text(item.document_type),
-                "temporal_scope": _clean_text(item.temporal_scope),
+                "agency": _clean_text(agency, max_chars=_MAX_NAME_CHARS),
+                "title": _clean_text(item.title, max_chars=_MAX_TITLE_CHARS),
+                "date": _clean_text(item.date, max_chars=_MAX_META_FIELD_CHARS),
+                "document_type": _clean_text(item.document_type, max_chars=_MAX_META_FIELD_CHARS),
+                "temporal_scope": _clean_text(item.temporal_scope, max_chars=_MAX_META_FIELD_CHARS),
                 "is_current": item.is_current,
-                "valid_until": _clean_text(item.valid_until),
+                "valid_until": _clean_text(item.valid_until, max_chars=_MAX_META_FIELD_CHARS),
                 "valid_until_ts": item.valid_until_ts,
                 "published_ts": item.published_ts,
                 "origin": origin,
@@ -442,19 +477,19 @@ def prepare_merged_sources(
         if not bucket["domain"] and domain:
             bucket["domain"] = domain
         if not bucket["agency"] and agency:
-            bucket["agency"] = agency
-        if not bucket["title"] and _clean_text(item.title):
-            bucket["title"] = _clean_text(item.title)
-        if not bucket["date"] and _clean_text(item.date):
-            bucket["date"] = _clean_text(item.date)
-        if not bucket["document_type"] and _clean_text(item.document_type):
-            bucket["document_type"] = _clean_text(item.document_type)
-        if not bucket["temporal_scope"] and _clean_text(item.temporal_scope):
-            bucket["temporal_scope"] = _clean_text(item.temporal_scope)
+            bucket["agency"] = _clean_text(agency, max_chars=_MAX_NAME_CHARS)
+        if not bucket["title"] and _clean_text(item.title, max_chars=_MAX_TITLE_CHARS):
+            bucket["title"] = _clean_text(item.title, max_chars=_MAX_TITLE_CHARS)
+        if not bucket["date"] and _clean_text(item.date, max_chars=_MAX_META_FIELD_CHARS):
+            bucket["date"] = _clean_text(item.date, max_chars=_MAX_META_FIELD_CHARS)
+        if not bucket["document_type"] and _clean_text(item.document_type, max_chars=_MAX_META_FIELD_CHARS):
+            bucket["document_type"] = _clean_text(item.document_type, max_chars=_MAX_META_FIELD_CHARS)
+        if not bucket["temporal_scope"] and _clean_text(item.temporal_scope, max_chars=_MAX_META_FIELD_CHARS):
+            bucket["temporal_scope"] = _clean_text(item.temporal_scope, max_chars=_MAX_META_FIELD_CHARS)
         if bucket["is_current"] is None and item.is_current is not None:
             bucket["is_current"] = item.is_current
-        if not bucket["valid_until"] and _clean_text(item.valid_until):
-            bucket["valid_until"] = _clean_text(item.valid_until)
+        if not bucket["valid_until"] and _clean_text(item.valid_until, max_chars=_MAX_META_FIELD_CHARS):
+            bucket["valid_until"] = _clean_text(item.valid_until, max_chars=_MAX_META_FIELD_CHARS)
         if bucket["valid_until_ts"] is None and item.valid_until_ts is not None:
             bucket["valid_until_ts"] = item.valid_until_ts
         if bucket["published_ts"] is None and item.published_ts is not None:
@@ -518,14 +553,14 @@ def prepare_merged_sources(
     prepared_rows.sort(key=lambda row: row[0])
 
     merged: list[MergedSource] = []
-    for idx, (_, row) in enumerate(prepared_rows, start=1):
+    for idx, (_, row) in enumerate(prepared_rows[:_MAX_MERGED_SOURCES], start=1):
         classification = row["classification"]  # type: ignore[assignment]
         bucket = row["bucket"]  # type: ignore[assignment]
         merged.append(
             MergedSource(
                 id=f"S{idx}",
-                title=row["title"],  # type: ignore[arg-type]
-                source_name=classification.source_name,
+                title=sanitize_untrusted_text(str(row["title"]), max_chars=_MAX_TITLE_CHARS, collapse_whitespace=True),
+                source_name=sanitize_untrusted_text(classification.source_name, max_chars=_MAX_NAME_CHARS, collapse_whitespace=True),
                 domain=classification.domain,
                 url=bucket["url"],  # type: ignore[arg-type]
                 source_type=classification.source_type,
