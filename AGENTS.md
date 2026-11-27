@@ -15,7 +15,7 @@ We are building a disaster information checker named "Tama Raw" using RAG (Retri
 
 ### Always Do
 - Leave all code changes uncommitted in the working tree on the current branch unless explicitly instructed otherwise.
-- Run linters and unit tests (`npm test`) before finishing a task so changes are ready for review.
+- Run linters and unit tests before finishing a task so changes are ready for review.
 - Check `git status` and `git diff` to verify only intended files were modified.
 
 ### Ask First
