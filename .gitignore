@@ -22,6 +22,8 @@ Thumbs.db
 *.log
 output/
 
+.venv
+
 #SQLite database files
 data/document_registry.db
-backend/data/latest_checks.db*
+backend/data/latest_checks.db
