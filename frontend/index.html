@@ -313,10 +313,18 @@
         </div>
         <div class="phase-grid" id="phase-grid"></div>
         <div class="prepared-grid">
-          <section class="panel checklist-panel">
-            <h3 id="checklist-heading">Go-bag checklist</h3>
-            <div class="checklist-items" id="checklist-items"></div><button class="button button-secondary"
-              type="button" id="print-checklist">Download printable checklist</button>
+          <section class="panel checklist-panel" aria-labelledby="checklist-heading">
+            <div class="checklist-print-meta" aria-hidden="true">TAMA RAW? — Emergency Preparedness</div>
+            <div class="checklist-header">
+              <h3 id="checklist-heading">Go-bag checklist</h3>
+              <span class="checklist-progress" id="checklist-progress" aria-live="polite">0/8 packed</span>
+            </div>
+            <div class="checklist-items" id="checklist-items"></div>
+            <div class="checklist-actions">
+              <button class="button button-secondary" type="button" id="print-checklist">Download printable
+                checklist</button>
+              <button class="checklist-reset" type="button" id="reset-checklist">Reset checklist</button>
+            </div>
           </section>
           <aside class="myth-panel"><span class="eyebrow">COMMON MYTHS</span>
             <h3 id="myth-heading">Rumors we see every typhoon season</h3>
