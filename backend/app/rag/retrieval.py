@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from threading import Lock
 from typing import Any
 
 from pinecone import Pinecone, ServerlessSpec
@@ -295,6 +296,32 @@ class PineconeRetriever:
         return self.query(embedding, top_k=top_k, filter=current_filter)
 
 
+_ORIGINAL_PINECONE_RETRIEVER: type[PineconeRetriever] | None = None
+_DEFAULT_RETRIEVER_LOCK = Lock()
+_DEFAULT_RETRIEVER_CACHE: dict[tuple[str, str, str], PineconeRetriever] = {}
+
+
+def clear_default_retriever_cache() -> None:
+    """Clear cached PineconeRetriever instances (useful in tests)."""
+    with _DEFAULT_RETRIEVER_LOCK:
+        _DEFAULT_RETRIEVER_CACHE.clear()
+
+
+def _get_default_retriever() -> PineconeRetriever:
+    """Return a cached PineconeRetriever unless the class was monkeypatched in tests."""
+    if PineconeRetriever is not _ORIGINAL_PINECONE_RETRIEVER:
+        return PineconeRetriever()
+
+    api_key = os.environ.get("PINECONE_API_KEY") or ""
+    cache_key = (api_key, DEFAULT_INDEX_NAME, DEFAULT_NAMESPACE)
+    with _DEFAULT_RETRIEVER_LOCK:
+        cached = _DEFAULT_RETRIEVER_CACHE.get(cache_key)
+        if cached is None:
+            cached = PineconeRetriever(api_key=api_key or None)
+            _DEFAULT_RETRIEVER_CACHE[cache_key] = cached
+        return cached
+
+
 def _default_temporal_filter(temporal_profile: ClaimTemporalProfile) -> dict[str, Any]:
     """Build a Pinecone metadata filter appropriate for the claim's temporal intent."""
     base: dict[str, Any] = {"is_test": {"$ne": True}}
@@ -336,7 +363,7 @@ def search_similar_chunks(
     effective_filter = dict(filter) if filter is not None else _default_temporal_filter(profile)
     query_top_k = max(top_k * 4, 12) if filter is None else top_k
 
-    response = (retriever or PineconeRetriever()).query_text(
+    response = (retriever or _get_default_retriever()).query_text(
         claim,
         top_k=query_top_k,
         model_name=model_name,
@@ -389,6 +416,9 @@ def search_similar_chunks(
 
     candidates.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
     return [entry[3] for entry in candidates[:top_k]]
+
+
+_ORIGINAL_PINECONE_RETRIEVER = PineconeRetriever
 
 
 def index_chunks(

@@ -6,16 +6,25 @@ import logging
 import os
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
 from threading import Lock
 from typing import Any, TypeVar
+from weakref import WeakKeyDictionary
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
-from models.claims import ClaimAssessment, ClaimRequest
+from models.claims import ClaimAssessment, ClaimRejection, ClaimRequest
 from rag.retrieval import search_similar_chunks
+from services.input_guard import evaluate_claim_input
 from services.llm import GeminiAssessmentError, assess_claim
+from services.rate_limit import (
+    RateLimitExceeded,
+    SlidingWindowRateLimiter,
+    client_identifier,
+    rate_limit_config_from_env,
+)
 from services.tavily_search import search_live_web
 from services.temporal import ClaimTemporalProfile, analyze_claim_temporality
 
@@ -28,7 +37,14 @@ _DEFAULT_SEARCH_SIMILAR_CHUNKS = search_similar_chunks
 _DEFAULT_SEARCH_LIVE_WEB = search_live_web
 _DEFAULT_ASSESS_CLAIM = assess_claim
 _CACHE_LOCK = Lock()
-_ASSESSMENT_CACHE: dict[tuple[str, str, int], tuple[float, ClaimAssessment]] = {}
+_ASSESSMENT_CACHE: OrderedDict[tuple[str, str, int], tuple[float, ClaimAssessment]] = OrderedDict()
+
+_RATE_LIMIT_LOCK = Lock()
+_RATE_LIMITER = SlidingWindowRateLimiter()
+_SEMAPHORE_LOCK = Lock()
+_LOOP_SEMAPHORES: WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]] = (
+    WeakKeyDictionary()
+)
 
 
 def _cache_ttl_seconds() -> int:
@@ -39,10 +55,77 @@ def _cache_ttl_seconds() -> int:
         return 300
 
 
+def _cache_max_items() -> int:
+    raw = os.getenv("TAMARAW_CHECK_CACHE_MAX_ITEMS", "256")
+    try:
+        return max(16, int(raw))
+    except ValueError:
+        return 256
+
+
+def _max_concurrent_checks() -> int:
+    raw = os.getenv("TAMARAW_MAX_CONCURRENT_CHECKS", "6")
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 6
+
+
+def _concurrency_acquire_timeout_seconds() -> float:
+    raw = os.getenv("TAMARAW_CONCURRENCY_TIMEOUT_SECONDS", "15")
+    try:
+        return max(0.5, float(raw))
+    except ValueError:
+        return 15.0
+
+
+def _get_loop_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    limit = _max_concurrent_checks()
+    with _SEMAPHORE_LOCK:
+        entry = _LOOP_SEMAPHORES.get(loop)
+        if entry is None or entry[0] != limit:
+            sem = asyncio.Semaphore(limit)
+            _LOOP_SEMAPHORES[loop] = (limit, sem)
+            return sem
+        return entry[1]
+
+
 def clear_assessment_cache() -> None:
     """Clear the short-TTL claim assessment cache (useful in tests)."""
     with _CACHE_LOCK:
         _ASSESSMENT_CACHE.clear()
+
+
+def clear_rate_limiter() -> None:
+    """Clear in-memory rate limit buckets (useful in tests)."""
+    with _RATE_LIMIT_LOCK:
+        _RATE_LIMITER.clear()
+
+
+def _enforce_rate_limit(http_request: Request | None) -> None:
+    if http_request is None:
+        return
+    max_requests, window_seconds = rate_limit_config_from_env()
+    with _RATE_LIMIT_LOCK:
+        if (
+            _RATE_LIMITER.max_requests != max_requests
+            or _RATE_LIMITER.window_seconds != window_seconds
+        ):
+            _RATE_LIMITER.max_requests = max_requests
+            _RATE_LIMITER.window_seconds = window_seconds
+            _RATE_LIMITER.clear()
+        limiter = _RATE_LIMITER
+
+    key = client_identifier(http_request)
+    try:
+        limiter.check(key)
+    except RateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
 
 
 def _invoke_with_optional_profile(
@@ -101,7 +184,7 @@ async def _execute_claim_check(
     claim: str,
     *,
     emit: EventEmitter | None = None,
-) -> ClaimAssessment:
+) -> ClaimAssessment | ClaimRejection:
     def emit_stage(stage: str, stage_status: str, detail: str | None = None) -> None:
         if emit is not None:
             payload: dict[str, Any] = {"stage": stage, "status": stage_status}
@@ -109,7 +192,40 @@ async def _execute_claim_check(
                 payload["detail"] = detail
             emit("stage", payload)
 
-    emit_stage("reading_claim", "in_progress", "Reading and validating your claim...")
+    emit_stage(
+        "reading_claim",
+        "in_progress",
+        "Validating claim, safety, and disaster relevance...",
+    )
+
+    guard = evaluate_claim_input(claim)
+    if guard.decision != "ALLOW":
+        assert guard.reason_code is not None
+        assert guard.title is not None
+        assert guard.explanation is not None
+        emit_stage("reading_claim", "failed", guard.stage_detail)
+        emit_stage(
+            "gathering_evidence",
+            "skipped",
+            "Skipped because the submission did not pass initial checks.",
+        )
+        emit_stage(
+            "analyzing_evidence",
+            "skipped",
+            "Skipped because evidence gathering was not run.",
+        )
+        emit_stage(
+            "preparing_verdict",
+            "skipped",
+            "Skipped because evidence analysis was not run.",
+        )
+        return ClaimRejection(
+            reason_code=guard.reason_code,
+            claim=claim,
+            title=guard.title,
+            explanation=guard.explanation,
+        )
+
     profile = analyze_claim_temporality(claim)
     ttl = _cache_ttl_seconds()
     providers_are_default = (
@@ -128,6 +244,7 @@ async def _execute_claim_check(
         with _CACHE_LOCK:
             cached = _ASSESSMENT_CACHE.get(cache_key)
             if cached is not None and cached[0] > now_mono:
+                _ASSESSMENT_CACHE.move_to_end(cache_key)
                 emit_stage("reading_claim", "completed", "Claim validated.")
                 emit_stage(
                     "gathering_evidence",
@@ -143,69 +260,91 @@ async def _execute_claim_check(
                 return cached[1]
 
     emit_stage("reading_claim", "completed", "Claim validated.")
-    emit_stage(
-        "gathering_evidence",
-        "in_progress",
-        "Searching PAGASA, PHIVOLCS, NDRRMC, and live web sources...",
-    )
 
-    matches, live_evidence = await asyncio.gather(
-        _run_provider("Pinecone", search_similar_chunks, claim, profile),
-        _run_provider("Tavily", search_live_web, claim, profile),
-    )
-    indexed_matches = matches or []
-    live_items = live_evidence or []
-    total_hits = len(indexed_matches) + len(live_items)
-    hit_noun = "source" if total_hits == 1 else "sources"
-    emit_stage(
-        "gathering_evidence",
-        "completed",
-        f"Collected {total_hits} {hit_noun} for analysis."
-        if total_hits
-        else "No direct source hits retrieved.",
-    )
-
-    accepts_stage = _supports_stage_callback(assess_claim)
-    if not accepts_stage:
-        emit_stage("analyzing_evidence", "in_progress", "Analyzing evidence with Gemini...")
+    semaphore = _get_loop_semaphore()
+    try:
+        await asyncio.wait_for(
+            semaphore.acquire(),
+            timeout=_concurrency_acquire_timeout_seconds(),
+        )
+    except TimeoutError as exc:
+        raise GeminiAssessmentError(
+            "The verification service is busy handling other requests. Please try again shortly.",
+            status_code=503,
+            retryable=True,
+        ) from exc
 
     try:
-        assessment = await asyncio.to_thread(
-            _invoke_with_optional_profile,
-            assess_claim,
-            claim,
-            indexed_matches,
-            profile=profile,
-            on_stage=emit_stage if accepts_stage else None,
-            live_evidence=live_items,
+        emit_stage(
+            "gathering_evidence",
+            "in_progress",
+            "Searching PAGASA, PHIVOLCS, NDRRMC, and live web sources...",
         )
-    except GeminiAssessmentError as exc:
+
+        matches, live_evidence = await asyncio.gather(
+            _run_provider("Pinecone", search_similar_chunks, claim, profile),
+            _run_provider("Tavily", search_live_web, claim, profile),
+        )
+        indexed_matches = matches or []
+        live_items = live_evidence or []
+        total_hits = len(indexed_matches) + len(live_items)
+        hit_noun = "source" if total_hits == 1 else "sources"
+        emit_stage(
+            "gathering_evidence",
+            "completed",
+            f"Collected {total_hits} {hit_noun} for analysis."
+            if total_hits
+            else "No direct source hits retrieved.",
+        )
+
+        accepts_stage = _supports_stage_callback(assess_claim)
         if not accepts_stage:
-            emit_stage("analyzing_evidence", "failed", str(exc))
-        raise
+            emit_stage("analyzing_evidence", "in_progress", "Analyzing evidence with Gemini...")
 
-    if not accepts_stage:
-        emit_stage("analyzing_evidence", "completed", "Evidence analysis complete.")
-        emit_stage("preparing_verdict", "in_progress", "Preparing verdict and evidence...")
-        emit_stage("preparing_verdict", "completed", "Verdict and evidence ready.")
+        try:
+            assessment = await asyncio.to_thread(
+                _invoke_with_optional_profile,
+                assess_claim,
+                claim,
+                indexed_matches,
+                profile=profile,
+                on_stage=emit_stage if accepts_stage else None,
+                live_evidence=live_items,
+            )
+        except GeminiAssessmentError as exc:
+            if not accepts_stage:
+                emit_stage("analyzing_evidence", "failed", str(exc))
+            raise
 
-    if ttl > 0 and providers_are_default:
-        now_mono = time.monotonic()
-        with _CACHE_LOCK:
-            expired_keys = [
-                key
-                for key, (expires_at, _) in _ASSESSMENT_CACHE.items()
-                if expires_at <= now_mono
-            ]
-            for key in expired_keys:
-                _ASSESSMENT_CACHE.pop(key, None)
-            _ASSESSMENT_CACHE[cache_key] = (now_mono + ttl, assessment)
+        if not accepts_stage:
+            emit_stage("analyzing_evidence", "completed", "Evidence analysis complete.")
+            emit_stage("preparing_verdict", "in_progress", "Preparing verdict and evidence...")
+            emit_stage("preparing_verdict", "completed", "Verdict and evidence ready.")
 
-    return assessment
+        if ttl > 0 and providers_are_default:
+            now_mono = time.monotonic()
+            max_items = _cache_max_items()
+            with _CACHE_LOCK:
+                expired_keys = [
+                    key
+                    for key, (expires_at, _) in _ASSESSMENT_CACHE.items()
+                    if expires_at <= now_mono
+                ]
+                for key in expired_keys:
+                    _ASSESSMENT_CACHE.pop(key, None)
+                _ASSESSMENT_CACHE[cache_key] = (now_mono + ttl, assessment)
+                _ASSESSMENT_CACHE.move_to_end(cache_key)
+                while len(_ASSESSMENT_CACHE) > max_items:
+                    _ASSESSMENT_CACHE.popitem(last=False)
+
+        return assessment
+    finally:
+        semaphore.release()
 
 
-@router.post("/check", response_model=ClaimAssessment)
-async def check_claim(request: ClaimRequest):
+@router.post("/check", response_model=ClaimAssessment | ClaimRejection)
+async def check_claim(request: ClaimRequest, http_request: Request = None):  # type: ignore[assignment]
+    _enforce_rate_limit(http_request)
     try:
         return await _execute_claim_check(request.claim)
     except GeminiAssessmentError as exc:
@@ -223,6 +362,7 @@ async def check_claim(request: ClaimRequest):
 
 @router.post("/check/stream")
 async def check_claim_stream(request: ClaimRequest, http_request: Request):
+    _enforce_rate_limit(http_request)
     queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
     loop = asyncio.get_running_loop()
     loop_thread_id = threading.get_ident()
@@ -243,8 +383,11 @@ async def check_claim_stream(request: ClaimRequest, http_request: Request):
             push((event_name, payload))
 
         try:
-            assessment = await _execute_claim_check(request.claim, emit=tracked_emit)
-            push(("result", assessment.model_dump(mode="json")))
+            outcome = await _execute_claim_check(request.claim, emit=tracked_emit)
+            if isinstance(outcome, ClaimRejection):
+                push(("rejected", outcome.model_dump(mode="json")))
+            else:
+                push(("result", outcome.model_dump(mode="json")))
         except GeminiAssessmentError as exc:
             logger.exception("Claim assessment failed during SSE stream")
             push(

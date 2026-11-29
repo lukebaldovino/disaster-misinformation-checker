@@ -581,6 +581,9 @@ img { max-width: 100%; }
 .verdict-result.verdict-supported .evidence-strength { background: #c9e8d7; color: #176844; }
 .verdict-result.verdict-supported .evidence-strength b i { background: #91c9a9; }
 .verdict-result.verdict-supported .evidence-strength b i.is-active { background: #238153; }
+.verdict-result.verdict-unrelated { background: #eef3f6; color: #314b5b; border-radius: 20px; }
+.verdict-result.verdict-unrelated .verdict-copy .eyebrow { color: #526d7f; }
+.verdict-result.verdict-unrelated .verdict-copy p { color: #425d6b; }
 .evacuation-warning { display: flex; align-items: center; gap: 9px; min-height: 54px; margin: 0; padding: 12px 22px; border-radius: 0 0 20px 20px; background: #fff0ed; color: #952b20; font-size: 13px; line-height: 1.4; }
 .evacuation-warning svg { display: block; flex: 0 0 17px; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .evacuation-warning .info-dot { fill: currentColor; stroke: none; }
@@ -660,7 +663,9 @@ img { max-width: 100%; }
 .loading-steps li.is-active > .step-marker { border-color: var(--coral); border-top-color: transparent; background: #fff6f3; animation: step-spin .85s linear infinite; }
 .loading-steps li.complete > .step-marker { border-color: #25875d; background: #25875d; animation: none; }
 .loading-steps li.failed > .step-marker { border-color: var(--red); background: var(--red); animation: none; }
+.loading-steps li.skipped > .step-marker { border-color: #cbd5db; background: #e8eef2; animation: none; }
 .loading-steps li > .step-marker svg { display: block; width: 16px; height: 16px; fill: none; stroke: white; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.loading-steps li.skipped > .step-marker svg { stroke: #6a8292; }
 .step-copy { display: grid; gap: 2px; min-width: 0; }
 .step-title { color: #476478; font-size: 15px; font-weight: 800; line-height: 1.35; }
 .step-detail { color: #6a8292; font-size: 13px; line-height: 1.4; }
@@ -669,6 +674,9 @@ img { max-width: 100%; }
 .loading-steps li.complete .step-title { color: #176844; }
 .loading-steps li.failed .step-title,
 .loading-steps li.failed .step-detail { color: var(--red); }
+.loading-steps li.skipped { opacity: .68; }
+.loading-steps li.skipped .step-title { color: #647b8a; }
+.loading-steps li.skipped .step-detail { color: #7e92a0; }
 .loading-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; padding-top: 20px; border-top: 1px solid #e6ecef; }
 .loading-actions .button { min-height: 44px; }
 

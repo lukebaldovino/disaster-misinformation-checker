@@ -1,8 +1,10 @@
+import json
 import logging
 import os
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -16,7 +18,7 @@ for import_path in (str(REPOSITORY_ROOT), str(APP_DIR)):
 
 load_dotenv(REPOSITORY_ROOT / ".env")
 
-from fastapi import FastAPI
+from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from api.routes.checker import router
 from backend.app.document_management.registry import (
@@ -26,6 +28,8 @@ from backend.app.document_management.registry import (
 from backend.app.worker.scheduler import DEFAULT_FORECAST_URL, build_scheduler
 
 LOGGER = logging.getLogger("tamaraw.api")
+DEFAULT_MAX_REQUEST_BYTES = 16384
+DEFAULT_CORS_ORIGINS = ("http://127.0.0.1:5500", "http://localhost:5500")
 REGISTRY_PATH = Path(os.getenv("TAMARAW_REGISTRY_DB", DEFAULT_REGISTRY_PATH))
 FORECAST_URL = os.getenv("TAMARAW_PAGASA_FORECAST_URL", DEFAULT_FORECAST_URL)
 PAGASA_INTERVAL_SECONDS = int(os.getenv("TAMARAW_PAGASA_INTERVAL_SECONDS", "43200"))
@@ -33,6 +37,110 @@ PHIVOLCS_INTERVAL_SECONDS = int(os.getenv("TAMARAW_PHIVOLCS_INTERVAL_SECONDS", "
 PHIVOLCS_VERIFY: str | bool | None = os.getenv("TAMARAW_CA_BUNDLE")
 if os.getenv("TAMARAW_INSECURE_TLS") == "1":
     PHIVOLCS_VERIFY = False
+    LOGGER.warning(
+        "TAMARAW_INSECURE_TLS=1 is set; TLS certificate verification is disabled for ingestion workers."
+    )
+
+
+def _max_request_bytes() -> int:
+    raw = os.getenv("TAMARAW_MAX_REQUEST_BYTES", str(DEFAULT_MAX_REQUEST_BYTES))
+    try:
+        return max(1024, int(raw))
+    except ValueError:
+        return DEFAULT_MAX_REQUEST_BYTES
+
+
+def _parse_cors_origins() -> list[str]:
+    raw = os.getenv("TAMARAW_CORS_ORIGINS", ",".join(DEFAULT_CORS_ORIGINS))
+    origins: list[str] = []
+    for entry in raw.split(","):
+        origin = entry.strip().rstrip("/")
+        if not origin:
+            continue
+        if origin == "*":
+            LOGGER.warning("Ignoring wildcard '*' in TAMARAW_CORS_ORIGINS.")
+            continue
+        if origin.startswith(("http://", "https://")):
+            origins.append(origin)
+        else:
+            LOGGER.warning("Ignoring invalid CORS origin entry: %s", origin)
+    return origins or list(DEFAULT_CORS_ORIGINS)
+
+
+class RequestSizeLimitMiddleware:
+    """Reject oversized POST bodies on check endpoints before JSON parsing."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http" or scope.get("method") != "POST":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        if not path.startswith("/api/check"):
+            await self.app(scope, receive, send)
+            return
+
+        max_bytes = _max_request_bytes()
+        headers = {
+            key.lower(): value
+            for key, value in scope.get("headers", [])
+        }
+        raw_content_length = headers.get(b"content-length")
+        if raw_content_length is not None:
+            try:
+                if int(raw_content_length) > max_bytes:
+                    await _send_payload_too_large(send)
+                    return
+            except ValueError:
+                pass
+
+        buffered_chunks: list[bytes] = []
+        total_bytes = 0
+        more_body = True
+        while more_body:
+            message = await receive()
+            msg_type = message.get("type")
+            if msg_type == "http.disconnect":
+                return
+            if msg_type != "http.request":
+                continue
+            chunk = message.get("body", b"")
+            total_bytes += len(chunk)
+            if total_bytes > max_bytes:
+                await _send_payload_too_large(send)
+                return
+            buffered_chunks.append(chunk)
+            more_body = bool(message.get("more_body", False))
+
+        full_body = b"".join(buffered_chunks)
+        consumed = False
+
+        async def replay_receive() -> dict[str, Any]:
+            nonlocal consumed
+            if not consumed:
+                consumed = True
+                return {"type": "http.request", "body": full_body, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
+
+
+async def _send_payload_too_large(send: Any) -> None:
+    body = json.dumps({"detail": "Request payload is too large."}).encode("utf-8")
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status.HTTP_413_CONTENT_TOO_LARGE,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode("ascii")),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
 
 
 @asynccontextmanager
@@ -85,19 +193,13 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
-cors_origins = [
-    origin.strip()
-    for origin in os.getenv(
-        "TAMARAW_CORS_ORIGINS",
-        "http://127.0.0.1:5500,http://localhost:5500",
-    ).split(",")
-    if origin.strip()
-]
+cors_origins = _parse_cors_origins()
+app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
     allow_credentials=False,
-    allow_methods=["POST", "OPTIONS"],
+    allow_methods=["POST", "GET", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
 app.include_router(router, prefix="/api")
@@ -106,3 +208,8 @@ app.include_router(router, prefix="/api")
 @app.get("/")
 async def read_root():
     return {"message": "Hello World"}
+
+
+@app.get("/api/health")
+async def health_check():
+    return {"status": "ok"}

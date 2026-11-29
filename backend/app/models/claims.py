@@ -1,21 +1,36 @@
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+CLAIM_MIN_LENGTH = 5
+CLAIM_MAX_LENGTH = 1000
+CLAIM_RAW_MAX_LENGTH = 4000
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
 
 class ClaimRequest(BaseModel):
-    claim: str = Field(min_length=1)
+    claim: str = Field(min_length=1, max_length=CLAIM_RAW_MAX_LENGTH)
 
     @field_validator("claim")
     @classmethod
-    def claim_must_not_be_blank(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
+    def validate_and_normalize_claim(cls, value: str) -> str:
+        cleaned = _CONTROL_CHAR_RE.sub("", value).strip()
+        if not cleaned:
             raise ValueError("claim must not be blank")
-        return value
+        if len(cleaned) < CLAIM_MIN_LENGTH:
+            raise ValueError(
+                f"claim must be at least {CLAIM_MIN_LENGTH} characters long"
+            )
+        if len(cleaned) > CLAIM_MAX_LENGTH:
+            raise ValueError(
+                f"claim must not exceed {CLAIM_MAX_LENGTH} characters"
+            )
+        return cleaned
 
 
 Verdict = Literal["SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE"]
+RejectionReason = Literal["UNRELATED", "UNSAFE_INPUT"]
 SourceCategory = Literal["official_agency", "lgu", "news", "social_media", "other"]
 RetrievalOrigin = Literal["pinecone", "tavily", "both"]
 RelevanceLevel = Literal["high", "medium", "low"]
@@ -94,6 +109,24 @@ class SourceAssessment(BaseModel):
     stance: SourceStance = "neutral_or_context"
     corroboration_group: str | None = None
 
+    @field_validator("id")
+    @classmethod
+    def normalize_id(cls, value: str) -> str:
+        cleaned = _CONTROL_CHAR_RE.sub("", value).strip()
+        if not cleaned:
+            raise ValueError("source assessment id must not be blank")
+        return cleaned[:32]
+
+    @field_validator("corroboration_group")
+    @classmethod
+    def normalize_corroboration_group(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(_CONTROL_CHAR_RE.sub("", value).split()).strip()
+        if not cleaned:
+            return None
+        return cleaned[:64]
+
 
 class GeminiAssessment(BaseModel):
     verdict: Verdict
@@ -102,6 +135,22 @@ class GeminiAssessment(BaseModel):
     claim_points: list[str] = Field(default_factory=list)
     source_points: list[str] = Field(default_factory=list)
     source_assessments: list[SourceAssessment] = Field(default_factory=list)
+
+    @field_validator("verdict_summary")
+    @classmethod
+    def validate_verdict_summary(cls, value: str) -> str:
+        cleaned = " ".join(_CONTROL_CHAR_RE.sub("", value).split()).strip()
+        if not cleaned:
+            raise ValueError("verdict_summary must not be blank")
+        return cleaned[:600]
+
+    @field_validator("explanation")
+    @classmethod
+    def validate_explanation(cls, value: str) -> str:
+        cleaned = " ".join(_CONTROL_CHAR_RE.sub("", value).split()).strip()
+        if not cleaned:
+            raise ValueError("explanation must not be blank")
+        return cleaned[:2500]
 
 
 class ClaimAssessment(BaseModel):
@@ -112,3 +161,13 @@ class ClaimAssessment(BaseModel):
     comparison: ClaimComparison
     evidence_strength: EvidenceStrength
     sources: list[SourceCitation]
+
+
+class ClaimRejection(BaseModel):
+    """Structured early-rejection payload for unrelated or unsafe inputs."""
+
+    status: Literal["REJECTED"] = "REJECTED"
+    reason_code: RejectionReason
+    claim: str
+    title: str
+    explanation: str
