@@ -1,20 +1,22 @@
+import { formatDateTimeLabel } from './share-card.js';
+
 const VERDICTS = {
   SUPPORTED: {
     label: 'Supported',
     className: 'verdict-supported',
-    image: 'assets/icons/verdict-supported.png',
+    image: '/assets/icons/verdict-supported.png',
     alt: 'Supported',
   },
   CONTRADICTED: {
     label: 'Contradicted',
     className: 'verdict-contradicted',
-    image: 'assets/icons/verdict-contradicted.png',
+    image: '/assets/icons/verdict-contradicted.png',
     alt: 'Contradicted',
   },
   INSUFFICIENT_EVIDENCE: {
     label: 'Insufficient Evidence',
     className: 'verdict-insufficient',
-    image: 'assets/icons/verdict-insufficient.png',
+    image: '/assets/icons/verdict-insufficient.png',
     alt: 'Insufficient evidence',
   },
 };
@@ -160,8 +162,8 @@ function renderSources(sources) {
   });
 }
 
-export function renderAssessment(assessment) {
-  const verdict = VERDICTS[assessment.verdict];
+function applyVerdictHeader({ claim, verdictKey, summary, checkedAt }) {
+  const verdict = VERDICTS[verdictKey] || VERDICTS.INSUFFICIENT_EVIDENCE;
   const verdictBox = $('#verdict-box');
   verdictBox.classList.remove(
     'verdict-supported',
@@ -174,24 +176,95 @@ export function renderAssessment(assessment) {
   if (eyebrow) {
     eyebrow.textContent = 'VERDICT';
   }
-  $('#result-claim').textContent = `“${assessment.claim}”`;
+  $('#result-claim').textContent = `“${claim}”`;
   $('#result-title').textContent = verdict.label;
-  $('#verdict-copy').textContent = assessment.verdict_summary || assessment.explanation;
-  $('#result-explanation').textContent = assessment.explanation;
+  $('#verdict-copy').textContent = summary;
   $('#verdict-image').src = verdict.image;
   $('#verdict-image').alt = verdict.alt;
   $('#claim-type').textContent = 'CLAIM SUBMITTED';
   $('#claim-source').textContent = 'Source of claim: Claim text submitted';
-  $('#claim-checked-time').textContent = `Checked on ${new Date().toLocaleString()}`;
+  $('#claim-checked-time').textContent = `Checked on ${formatDateTimeLabel(checkedAt)}`;
+}
+
+function resetSharePanelState({ publicId }) {
+  const sharePanel = $('#share-panel');
+  const shareBtn = $('#share-result');
+  const copyBtn = $('#copy-verdict');
+  const saveBtn = $('#save-result');
+  const statusEl = $('#share-status');
+
+  sharePanel.hidden = false;
+  copyBtn.textContent = 'Copy verdict summary';
+  shareBtn.textContent = 'Share result link';
+  saveBtn.textContent = 'Save as image';
+  saveBtn.disabled = false;
+
+  if (!publicId) {
+    shareBtn.disabled = true;
+    statusEl.textContent =
+      'A permanent share link could not be saved right now, but you can still copy or download this result.';
+  } else {
+    shareBtn.disabled = false;
+    statusEl.textContent = '';
+  }
+}
+
+export function renderAssessment(assessment) {
+  $('#unavailable-view').hidden = true;
+  $('.result-layout').hidden = false;
+
+  applyVerdictHeader({
+    claim: assessment.claim,
+    verdictKey: assessment.verdict,
+    summary: assessment.verdict_summary || assessment.explanation,
+    checkedAt: assessment.created_at,
+  });
+  $('#result-explanation').textContent = assessment.explanation;
+
   renderEvidenceStrength(assessment.evidence_strength);
   $('#evacuation-warning').hidden = false;
   $('#why-card').hidden = false;
   renderComparison(assessment.comparison);
   renderSources(assessment.sources);
+  resetSharePanelState({ publicId: assessment.public_id });
+  $('#result-view').hidden = false;
+}
+
+export function renderPublicCheck(record) {
+  $('#unavailable-view').hidden = true;
+  $('.result-layout').hidden = false;
+
+  applyVerdictHeader({
+    claim: record.claim,
+    verdictKey: record.verdict,
+    summary: record.summary,
+    checkedAt: record.created_at,
+  });
+
+  $('#evidence-strength').hidden = true;
+  $('#evacuation-warning').hidden = false;
+  $('#why-card').hidden = true;
+  $('#claim-comparison').hidden = true;
+  $('#supporting-sources').hidden = true;
+  resetSharePanelState({ publicId: record.public_id });
+  $('#result-view').hidden = false;
+}
+
+export function renderUnavailableCheck({
+  title = 'Verification result unavailable',
+  message = 'This shared result may have expired after 30 days, or the link is invalid.',
+} = {}) {
+  $('.result-layout').hidden = true;
+  $('#unavailable-title').textContent = title;
+  $('#unavailable-message').textContent = message;
+  $('#unavailable-view').hidden = false;
   $('#result-view').hidden = false;
 }
 
 export function renderRejection(rejection) {
+  $('#unavailable-view').hidden = true;
+  $('.result-layout').hidden = false;
+
   const verdictBox = $('#verdict-box');
   verdictBox.classList.remove(
     'verdict-supported',
@@ -207,15 +280,16 @@ export function renderRejection(rejection) {
   $('#result-title').textContent = 'UNRELATED';
   $('#verdict-copy').textContent = rejection.title;
   $('#result-explanation').textContent = rejection.explanation;
-  $('#verdict-image').src = 'assets/icons/verdict-insufficient.png';
+  $('#verdict-image').src = '/assets/icons/verdict-insufficient.png';
   $('#verdict-image').alt = 'Unrelated submission';
   $('#claim-type').textContent = 'SUBMISSION NOT CHECKED';
   $('#claim-source').textContent = 'Source of claim: Claim text submitted';
-  $('#claim-checked-time').textContent = `Checked on ${new Date().toLocaleString()}`;
+  $('#claim-checked-time').textContent = `Checked on ${formatDateTimeLabel(null)}`;
   $('#evidence-strength').hidden = true;
   $('#evacuation-warning').hidden = true;
   $('#why-card').hidden = false;
   $('#claim-comparison').hidden = true;
   $('#supporting-sources').hidden = true;
+  $('#share-panel').hidden = true;
   $('#result-view').hidden = false;
 }

@@ -1,5 +1,16 @@
-import { checkClaimStream, ApiError } from './api.js';
-import { renderAssessment, renderRejection } from './result-renderer.js';
+import { checkClaimStream, fetchPublicCheck, ApiError } from './api.js';
+import { initLatestChecks } from './latest-checks.js';
+import {
+  renderAssessment,
+  renderPublicCheck,
+  renderRejection,
+  renderUnavailableCheck,
+} from './result-renderer.js';
+import {
+  buildCanonicalCheckUrl,
+  exportShareCardPng,
+  formatClipboardSummary,
+} from './share-card.js';
 
 const hazardData = {
   typhoon: { title: 'What to know about typhoons', desc: 'A typhoon brings strong winds, heavy rain, floods, and storm surge. Warnings are issued by PAGASA and updated through the day, so read the latest bulletin, not a screenshot of an old one.', scale: 'Wind signal ladder', rows: [['Signal 1', 'Minimal to minor threat', 'mint'], ['Signal 2', 'Minor to moderate threat', 'yellow'], ['Signal 3', 'Moderate to significant threat', 'peach'], ['Signal 4', 'Significant to extreme threat', 'pink'], ['Signal 5', 'Extreme threat to life and property', 'red']], ref: 'Read the full definitions on PAGASA', url: 'https://www.pagasa.dost.gov.ph/learning-tools/tropical-cyclone-wind-signal', image: 'Typhoon track map or infographic', tips: null, phases: [['BEFORE', 'Follow PAGASA bulletins', 'Know your barangay evacuation center', 'Charge phones and power banks', 'Prepare your go-bag and documents'], ['DURING', 'Stay indoors away from windows', 'Follow orders from your LGU', 'Avoid floodwater and fallen lines', 'Verify before you forward'], ['AFTER', 'Wait for the all-clear', 'Check on neighbors safely', 'Report damage to your LGU', 'Boil or treat water if advised']], checklist: ['Drinking water', 'Ready-to-eat food', 'First-aid kit', 'Flashlight and batteries', 'Radio', 'Important documents', 'Medicines', 'Whistle and cash'], myth: 'Rumors we see every typhoon season', myths: ['“Signal No. 5 was raised” — screenshots of old bulletins', '“Dam gates will open at midnight” — unsigned notices', '“Classes suspended” — posts not from the DepEd or your LGU'], referrer: 'PAGASA' },
@@ -26,8 +37,11 @@ const DEFAULT_STAGE_DETAILS = {
   preparing_verdict: 'Formatting verdict, comparison, and supporting evidence',
 };
 let activeAbortController = null;
+let routeAbortController = null;
 let lastSubmittedClaim = '';
 let currentStage = 'reading_claim';
+let currentShareRecord = null;
+let latestChecksController = null;
 
 function createStepIcon(state, stage) {
   if (state !== 'complete' && state !== 'failed' && state !== 'skipped') {
@@ -262,7 +276,18 @@ async function runClaimCheck(claim) {
       await new Promise(resolve => setTimeout(resolve, 220));
     }
     closeLoadingOverlay({ focusInput: false });
+    currentShareRecord = {
+      public_id: outcome.public_id || null,
+      claim: outcome.claim,
+      verdict: outcome.verdict,
+      summary: outcome.verdict_summary || outcome.explanation,
+      created_at: outcome.created_at || new Date().toISOString(),
+    };
+    document.body.classList.remove('is-shared-result-page');
     renderAssessment(outcome);
+    if (outcome.public_id && latestChecksController) {
+      latestChecksController.reload({ resetOffset: false });
+    }
     $('#result-title').focus();
     $('#result-view').scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (error) {
@@ -309,21 +334,271 @@ $('#loading-retry').addEventListener('click', () => {
 $('#loading-cancel').addEventListener('click', () => {
   closeLoadingOverlay({ focusInput: true });
 });
-$('#copy-verdict').addEventListener('click', async () => { const text = `${$('#result-title').textContent}: ${$('#verdict-copy').textContent}`; try { await navigator.clipboard.writeText(text); $('#copy-verdict').textContent = 'Copied'; } catch { $('#copy-verdict').textContent = text; } });
-$('#share-result').addEventListener('click', async () => { try { await navigator.clipboard.writeText(location.href.split('#')[0] + '#result-view'); $('#share-result').textContent = 'Link copied'; } catch { location.hash = 'result-view'; } });
-$('#save-result').addEventListener('click', () => window.print());
-
-const checks = $$('.check-item');
-let activeFilter = 'all';
-function filterChecks() {
-  const term = $('#check-search').value.trim().toLowerCase();
-  let visible = 0;
-  checks.forEach(item => { const matchesFilter = activeFilter === 'all' || item.dataset.verdict === activeFilter; const matchesText = item.textContent.toLowerCase().includes(term); item.hidden = !(matchesFilter && matchesText); if (!item.hidden) visible++; });
-  $('#empty-checks').hidden = visible > 0;
+async function copyTextWithFallback(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.append(textarea);
+  textarea.select();
+  const ok = document.execCommand('copy');
+  textarea.remove();
+  if (!ok) {
+    throw new Error('Clipboard copy failed');
+  }
 }
-$$('.filter-chip').forEach(button => button.addEventListener('click', () => { activeFilter = button.dataset.filter; $$('.filter-chip').forEach(chip => chip.classList.toggle('active', chip === button)); filterChecks(); }));
-$('#check-search').addEventListener('input', filterChecks);
-$('#load-more').addEventListener('click', event => { event.currentTarget.textContent = 'You’re viewing all sample checks'; event.currentTarget.disabled = true; });
+
+function setShareFeedback(button, tempLabel, defaultLabel, statusMessage) {
+  const statusEl = $('#share-status');
+  if (statusEl) {
+    statusEl.textContent = statusMessage;
+  }
+  if (button && tempLabel) {
+    button.textContent = tempLabel;
+    setTimeout(() => {
+      if (button.textContent === tempLabel) {
+        button.textContent = defaultLabel;
+      }
+    }, 2400);
+  }
+}
+
+$('#copy-verdict').addEventListener('click', async () => {
+  if (!currentShareRecord) {
+    return;
+  }
+  const button = $('#copy-verdict');
+  const canonicalUrl = buildCanonicalCheckUrl(currentShareRecord.public_id);
+  const formatted = formatClipboardSummary(currentShareRecord, canonicalUrl);
+  try {
+    await copyTextWithFallback(formatted);
+    setShareFeedback(
+      button,
+      'Copied!',
+      'Copy verdict summary',
+      'Verdict summary copied to clipboard.',
+    );
+  } catch {
+    setShareFeedback(
+      button,
+      null,
+      'Copy verdict summary',
+      'Unable to access clipboard. Please copy the summary text manually.',
+    );
+  }
+});
+
+$('#share-result').addEventListener('click', async () => {
+  if (!currentShareRecord || !currentShareRecord.public_id) {
+    return;
+  }
+  const button = $('#share-result');
+  const canonicalUrl = buildCanonicalCheckUrl(currentShareRecord.public_id);
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: 'TAMA RAW? Claim Verification',
+        text: currentShareRecord.claim,
+        url: canonicalUrl,
+      });
+      setShareFeedback(
+        button,
+        'Shared!',
+        'Share result link',
+        'Result link shared.',
+      );
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        return;
+      }
+    }
+  }
+
+  try {
+    await copyTextWithFallback(canonicalUrl);
+    setShareFeedback(
+      button,
+      'Link copied!',
+      'Share result link',
+      'Shareable result link copied to clipboard.',
+    );
+  } catch {
+    setShareFeedback(
+      button,
+      null,
+      'Share result link',
+      `Share link: ${canonicalUrl}`,
+    );
+  }
+});
+
+$('#save-result').addEventListener('click', async () => {
+  if (!currentShareRecord) {
+    return;
+  }
+  const button = $('#save-result');
+  const statusEl = $('#share-status');
+  button.disabled = true;
+  button.textContent = 'Saving image...';
+  if (statusEl) {
+    statusEl.textContent = 'Preparing PNG share card...';
+  }
+  try {
+    const canonicalUrl = buildCanonicalCheckUrl(currentShareRecord.public_id);
+    await exportShareCardPng(currentShareRecord, canonicalUrl);
+    setShareFeedback(
+      button,
+      'Image saved!',
+      'Save as image',
+      'PNG share card downloaded.',
+    );
+  } catch {
+    button.textContent = 'Save as image';
+    if (statusEl) {
+      statusEl.textContent = 'Could not generate PNG image. Please try again.';
+    }
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function parseCheckPublicId(pathname) {
+  const match = pathname.match(/^\/checks\/([^/]+)\/?$/);
+  if (!match) {
+    return null;
+  }
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+async function openCheckRoute(publicId, { pushState = true, preloadedRecord = null } = {}) {
+  if (routeAbortController) {
+    routeAbortController.abort();
+  }
+  const controller = new AbortController();
+  routeAbortController = controller;
+
+  const targetPath = `/checks/${encodeURIComponent(publicId)}`;
+  if (pushState && window.location.pathname !== targetPath) {
+    window.history.pushState({ checkId: publicId }, '', targetPath);
+  }
+
+  document.body.classList.add('is-shared-result-page');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+
+  if (preloadedRecord) {
+    currentShareRecord = preloadedRecord;
+    renderPublicCheck(preloadedRecord);
+    $('#result-title').focus();
+    return;
+  }
+
+  try {
+    const record = await fetchPublicCheck(publicId, { signal: controller.signal });
+    if (controller.signal.aborted) {
+      return;
+    }
+    if (!record) {
+      currentShareRecord = null;
+      renderUnavailableCheck();
+      $('#unavailable-title').focus();
+      return;
+    }
+    currentShareRecord = record;
+    renderPublicCheck(record);
+    $('#result-title').focus();
+  } catch (error) {
+    if (error && error.name === 'AbortError') {
+      return;
+    }
+    currentShareRecord = null;
+    renderUnavailableCheck({
+      title: 'Unable to load verification result',
+      message: error?.message || 'This verification result could not be loaded right now.',
+    });
+  } finally {
+    if (routeAbortController === controller) {
+      routeAbortController = null;
+    }
+  }
+}
+
+function exitCheckRoute({ targetHash = '#check', pushState = true } = {}) {
+  if (routeAbortController) {
+    routeAbortController.abort();
+    routeAbortController = null;
+  }
+  document.body.classList.remove('is-shared-result-page');
+  $('#result-view').hidden = true;
+  currentShareRecord = null;
+
+  if (pushState) {
+    const nextUrl = targetHash && targetHash !== '#check' ? `/${targetHash}` : '/';
+    window.history.pushState({}, '', nextUrl);
+  }
+
+  const targetEl = targetHash ? document.querySelector(targetHash) : null;
+  if (targetEl) {
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+latestChecksController = initLatestChecks({
+  onNavigateToCheck: (publicId, record) => {
+    openCheckRoute(publicId, { pushState: true, preloadedRecord: record });
+  },
+});
+
+$('#result-back').addEventListener('click', event => {
+  if (
+    document.body.classList.contains('is-shared-result-page')
+    || parseCheckPublicId(window.location.pathname)
+  ) {
+    event.preventDefault();
+    exitCheckRoute({ targetHash: '#check', pushState: true });
+    claimInput.focus();
+  }
+});
+
+['#unavailable-check-link', '#unavailable-latest-link', '#sidebar-view-all'].forEach(selector => {
+  const link = $(selector);
+  if (!link) {
+    return;
+  }
+  link.addEventListener('click', event => {
+    event.preventDefault();
+    const hash = link.getAttribute('href')?.replace(/^\/+/, '') || '#check';
+    exitCheckRoute({ targetHash: hash, pushState: true });
+  });
+});
+
+window.addEventListener('popstate', () => {
+  const publicId = parseCheckPublicId(window.location.pathname);
+  if (publicId) {
+    openCheckRoute(publicId, { pushState: false });
+  } else {
+    exitCheckRoute({
+      targetHash: window.location.hash || '#check',
+      pushState: false,
+    });
+  }
+});
+
+const initialPublicId = parseCheckPublicId(window.location.pathname);
+if (initialPublicId) {
+  openCheckRoute(initialPublicId, { pushState: false });
+}
 
 function renderHazard(key) {
   const data = hazardData[key];
@@ -358,4 +633,28 @@ primaryNav.addEventListener('mouseover', event => { const link = event.target.cl
 primaryNav.addEventListener('mouseleave', () => moveNavLine(activeNavLink()));
 window.addEventListener('resize', () => moveNavLine(activeNavLink()));
 menuButton.addEventListener('click', () => { const open = menuButton.getAttribute('aria-expanded') !== 'true'; menuButton.setAttribute('aria-expanded', open); primaryNav.classList.toggle('nav-open', open); if (open) moveNavLine(activeNavLink()); });
-navLinks.forEach(link => link.addEventListener('click', () => { navLinks.forEach(item => item.classList.toggle('active', item === link)); moveNavLine(link); menuButton.setAttribute('aria-expanded', 'false'); primaryNav.classList.remove('nav-open'); }));
+navLinks.forEach(link => link.addEventListener('click', event => {
+  navLinks.forEach(item => item.classList.toggle('active', item === link));
+  moveNavLine(link);
+  menuButton.setAttribute('aria-expanded', 'false');
+  primaryNav.classList.remove('nav-open');
+  if (document.body.classList.contains('is-shared-result-page')) {
+    event.preventDefault();
+    exitCheckRoute({ targetHash: link.getAttribute('href') || '#check', pushState: true });
+  }
+}));
+
+$$('.brand, .button-emergency, .verdict-guide > a, .footer-inner a').forEach(link => {
+  link.addEventListener('click', event => {
+    if (!document.body.classList.contains('is-shared-result-page')) {
+      return;
+    }
+    const href = link.getAttribute('href') || '#check';
+    if (!href.includes('#')) {
+      return;
+    }
+    event.preventDefault();
+    const hash = `#${href.split('#')[1]}`;
+    exitCheckRoute({ targetHash: hash, pushState: true });
+  });
+});

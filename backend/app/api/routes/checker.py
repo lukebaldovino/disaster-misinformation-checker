@@ -12,12 +12,27 @@ from threading import Lock
 from typing import Any, TypeVar
 from weakref import WeakKeyDictionary
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 
-from models.claims import ClaimAssessment, ClaimRejection, ClaimRequest
+from models.claims import (
+    ClaimAssessment,
+    ClaimRejection,
+    ClaimRequest,
+    PublicCheckItem,
+    RecentChecksResponse,
+    Verdict,
+)
 from rag.retrieval import search_similar_chunks
 from services.input_guard import evaluate_claim_input
+from services.latest_checks_db import (
+    DEFAULT_LIST_LIMIT,
+    MAX_LIST_LIMIT,
+    get_claim_check_by_public_id,
+    is_valid_public_id,
+    list_recent_checks,
+    save_claim_check,
+)
 from services.llm import GeminiAssessmentError, assess_claim
 from services.rate_limit import (
     RateLimitExceeded,
@@ -27,6 +42,7 @@ from services.rate_limit import (
 )
 from services.tavily_search import search_live_web
 from services.temporal import ClaimTemporalProfile, analyze_claim_temporality
+from services.thumbnail_classifier import classify_thumbnail_category
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -180,6 +196,29 @@ async def _run_provider(
         return None
 
 
+def _persist_public_check(assessment: ClaimAssessment) -> None:
+    """Persist an eligible completed disaster assessment without failing the check pipeline."""
+    if assessment.verdict not in ("SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE"):
+        return
+    try:
+        category = classify_thumbnail_category(
+            assessment.claim,
+            assessment.verdict_summary,
+        )
+        record = save_claim_check(
+            claim=assessment.claim,
+            verdict=assessment.verdict,
+            summary=assessment.verdict_summary,
+            thumbnail_category=category,
+        )
+        assessment.public_id = record.public_id
+        assessment.created_at = record.created_at
+    except Exception as exc:
+        logger.error("Failed to save public verification result (%s)", type(exc).__name__)
+        assessment.public_id = None
+        assessment.created_at = None
+
+
 async def _execute_claim_check(
     claim: str,
     *,
@@ -321,7 +360,9 @@ async def _execute_claim_check(
             emit_stage("preparing_verdict", "in_progress", "Preparing verdict and evidence...")
             emit_stage("preparing_verdict", "completed", "Verdict and evidence ready.")
 
-        if ttl > 0 and providers_are_default:
+        await asyncio.to_thread(_persist_public_check, assessment)
+
+        if ttl > 0 and providers_are_default and assessment.public_id is not None:
             now_mono = time.monotonic()
             max_items = _cache_max_items()
             with _CACHE_LOCK:
@@ -455,4 +496,78 @@ async def check_claim_stream(request: ClaimRequest, http_request: Request):
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
         },
+    )
+
+
+@router.get("/checks/recent", response_model=RecentChecksResponse)
+async def get_recent_checks(
+    search: str | None = Query(default=None, max_length=200),
+    verdict: Verdict | None = Query(default=None),
+    limit: int = Query(default=DEFAULT_LIST_LIMIT, ge=1, le=MAX_LIST_LIMIT),
+    offset: int = Query(default=0, ge=0, le=10000),
+) -> RecentChecksResponse:
+    try:
+        records, total = await asyncio.to_thread(
+            list_recent_checks,
+            search=search,
+            verdict=verdict,
+            limit=limit,
+            offset=offset,
+        )
+    except Exception as exc:
+        logger.error("Failed to list public checks (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Latest checks are temporarily unavailable.",
+        ) from exc
+
+    items = [
+        PublicCheckItem(
+            public_id=record.public_id,
+            claim=record.claim,
+            verdict=record.verdict,
+            summary=record.summary,
+            thumbnail_category=record.thumbnail_category,
+            created_at=record.created_at,
+        )
+        for record in records
+    ]
+    return RecentChecksResponse(
+        items=items,
+        total=total,
+        limit=limit,
+        offset=offset,
+        has_more=(offset + len(items)) < total,
+    )
+
+
+@router.get("/checks/{public_id}", response_model=PublicCheckItem)
+async def get_public_check(public_id: str) -> PublicCheckItem:
+    normalized_id = public_id.strip().lower()
+    if not is_valid_public_id(normalized_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Verification result not found or has expired.",
+        )
+    try:
+        record = await asyncio.to_thread(get_claim_check_by_public_id, normalized_id)
+    except Exception as exc:
+        logger.error("Failed to fetch public check (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Verification result could not be loaded right now.",
+        ) from exc
+
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Verification result not found or has expired.",
+        )
+    return PublicCheckItem(
+        public_id=record.public_id,
+        claim=record.claim,
+        verdict=record.verdict,
+        summary=record.summary,
+        thumbnail_category=record.thumbnail_category,
+        created_at=record.created_at,
     )

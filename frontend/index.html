@@ -8,17 +8,17 @@
   <meta name="description"
     content="Check disaster-related claims before you share. TAMA RAW? helps you compare posts with trusted sources.">
   <title>TAMA RAW? — Before you share, verify.</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="/style.css">
 
-  <script type="module" src="app.js">
-  </script>
+  <script defer src="/vendor/html2canvas.min.js"></script>
+  <script type="module" src="/app.js"></script>
 </head>
 
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="header-inner">
-      <a class="brand" href="#check" aria-label="TAMA RAW home"><img src="assets/brand-mark.png"
+      <a class="brand" href="/#check" aria-label="TAMA RAW home"><img src="/assets/brand-mark.png"
           alt="TAMA RAW? — before you share, verify"></a>
       <button class="menu-toggle" type="button" aria-expanded="false"
         aria-controls="primary-nav"><span></span><span></span><span></span><span class="sr-only">Toggle
@@ -29,7 +29,7 @@
         <a class="nav-link" href="#disaster">Disaster Information</a>
         <a class="nav-link nav-about" href="#about">About</a>
         <a class="button button-outline button-emergency" href="#emergency"><img class="lifebuoy"
-            src="assets/icons/header-lifebuoy.png" alt=""> Emergency Resources</a>
+            src="/assets/icons/header-lifebuoy.png" alt=""> Emergency Resources</a>
       </nav>
     </div>
   </header>
@@ -58,7 +58,7 @@
           </svg>
           <textarea minlength="5" maxlength="1000" id="claim-input" rows="1" placeholder="Type a disaster-related claim…" required></textarea>
           <button class="button button-primary check-button" type="submit"><img class="shield-icon"
-              src="assets/icons/check-now.png" alt=""> Check now</button>
+              src="/assets/icons/check-now.png" alt=""> Check now</button>
         </div>
         <p class="claim-helper">We compare claims with trusted sources and disaster information.</p>
         <div class="examples"><strong>Examples:</strong><button type="button" class="example-chip">Flood warning in
@@ -67,7 +67,16 @@
       </form>
 
       <section class="result-view section-wrap" id="result-view" aria-labelledby="result-title" hidden>
-        <a class="result-back" href="#check"><span aria-hidden="true">←</span> Back to check a claim</a>
+        <a class="result-back" id="result-back" href="/#check"><span aria-hidden="true">←</span> Back to check a claim</a>
+        <section class="unavailable-card" id="unavailable-view" hidden>
+          <span class="claim-type">UNAVAILABLE RESULT</span>
+          <h1 id="unavailable-title" tabindex="-1">Verification result unavailable</h1>
+          <p id="unavailable-message">This shared result may have expired after 30 days, or the link is invalid.</p>
+          <div class="unavailable-actions">
+            <a class="button button-primary" id="unavailable-check-link" href="/#check">Check a new claim</a>
+            <a class="button button-secondary" id="unavailable-latest-link" href="/#latest">Browse Latest Checks</a>
+          </div>
+        </section>
         <div class="result-layout">
           <div class="result-main">
             <section class="claim-submitted-card">
@@ -77,7 +86,7 @@
               <p class="claim-source" id="claim-source">Source of claim: Claim text submitted</p>
             </section>
             <section class="verdict-result verdict-insufficient" id="verdict-box">
-              <img class="verdict-image" id="verdict-image" src="assets/icons/verdict-insufficient.png" alt="Verdict">
+              <img class="verdict-image" id="verdict-image" src="/assets/icons/verdict-insufficient.png" alt="Verdict">
               <div class="verdict-copy"><span class="eyebrow">VERDICT</span>
                 <h1 id="result-title" tabindex="-1">Awaiting result</h1>
                 <p id="verdict-copy">The result will appear after the claim is checked.</p>
@@ -109,7 +118,7 @@
               <h2>Supporting sources</h2>
               <div class="evidence-list" id="evidence-list"></div>
             </section>
-            <section class="share-panel">
+            <section class="share-panel" id="share-panel">
               <div>
                 <h2>Before you share</h2>
                 <p>Help stop it from spreading. Share the verdict instead of the original post.</p>
@@ -118,6 +127,7 @@
                   verdict summary</button><button class="button button-secondary" id="share-result" type="button">Share
                   result link</button><button class="button button-secondary" id="save-result" type="button">Save as
                   image</button></div>
+              <p class="share-status" id="share-status" role="status" aria-live="polite"></p>
             </section>
             <p class="result-disclaimer">TAMA RAW? helps you evaluate information; it is not the final authority on
               whether a disaster claim is true. Results can be incomplete when situations are developing. For safety
@@ -126,30 +136,22 @@
           <aside class="result-sidebar">
             <section class="sidebar-latest">
               <div class="sidebar-title">
-                <h2>Latest Checks</h2><a href="#latest">View all →</a>
+                <h2>Latest Checks</h2><a id="sidebar-view-all" href="/#latest">View all →</a>
               </div>
               <p>Recent fact-checks and verified disaster-related information</p>
-              <a class="sidebar-check" href="#latest"><img src="assets/storm-thumb.png"
-                  alt=""><span><b>TYPHOON</b><strong>PAGASA issues clarification on circulating typhoon
-                    warning</strong></span><i>›</i></a>
-              <a class="sidebar-check" href="#latest"><img src="assets/flood-thumb.png"
-                  alt=""><span><b>FLOOD</b><strong>False claim of “mass evacuation” in Batangas City
-                    debunked</strong></span><i>›</i></a>
-              <a class="sidebar-check" href="#latest"><img src="assets/quake-thumb.png"
-                  alt=""><span><b>EARTHQUAKE</b><strong>No official announcement of magnitude 6.5 earthquake in
-                    Mindanao</strong></span><i>›</i></a>
+              <div id="sidebar-latest-list"></div>
             </section>
             <section class="verdict-guide">
               <h2>How to read verdicts</h2>
-              <article><img src="assets/icons/verdict-supported-guide.png" alt="">
+              <article><img src="/assets/icons/verdict-supported-guide.png" alt="">
                 <p><b>Supported</b><span>Matches official sources.</span></p>
               </article>
-              <article><img src="assets/icons/verdict-contradicted-guide.png" alt="">
+              <article><img src="/assets/icons/verdict-contradicted-guide.png" alt="">
                 <p><b>Contradicted</b><span>Contradicted by official sources.</span></p>
               </article>
-              <article><img src="assets/icons/verdict-insufficient-guide.png" alt="">
+              <article><img src="/assets/icons/verdict-insufficient-guide.png" alt="">
                 <p><b>Insufficient Evidence</b><span>Partly true, missing context.</span></p>
-              </article><a href="#about">See examples →</a>
+              </article><a href="/#about">See examples →</a>
             </section>
           </aside>
         </div>
@@ -204,31 +206,31 @@
         <h2>How <span class="dark-title">TAMA RAW?</span> checks information</h2>
       </div>
       <div class="steps-grid">
-        <article class="step-card"><img class="step-icon" src="assets/icons/step-claim.png" alt="">
+        <article class="step-card"><img class="step-icon" src="/assets/icons/step-claim.png" alt="">
           <div>
             <h3>1. Read the claim</h3>
             <p>We analyze the content, context, and source of the claim or link.</p>
           </div>
         </article>
-        <article class="step-card"><img class="step-icon" src="assets/icons/step-search.png" alt="">
+        <article class="step-card"><img class="step-icon" src="/assets/icons/step-search.png" alt="">
           <div>
             <h3>2. Cross-check sources</h3>
             <p>We compare it with trusted government, news, and reliable sources.</p>
           </div>
         </article>
-        <article class="step-card"><img class="step-icon" src="assets/icons/step-evidence.png" alt="">
+        <article class="step-card"><img class="step-icon" src="/assets/icons/step-evidence.png" alt="">
           <div>
             <h3>3. Show the evidence</h3>
             <p>You will see a clear verdict with supporting sources and context.</p>
           </div>
         </article>
       </div>
-      <div class="trusted-strip" id="sources"><img class="trusted-mark" src="assets/icons/trusted-shield.png"
+      <div class="trusted-strip" id="sources"><img class="trusted-mark" src="/assets/icons/trusted-shield.png"
           alt=""><strong>Trusted information sources</strong><span class="divider"></span><span class="agency-pill"><img
-            src="assets/agencies/pagasa.png" alt="" /> PAGASA</span><span class="agency-pill"><img
-            src="assets/agencies/phivolcs.png" alt="" /> PHIVOLCS</span><span class="agency-pill"><img
-            src="assets/agencies/ndrrmc.png" alt="" /> NDRRMC</span><span class="agency-pill"><img
-            src="assets/agencies/local-government-mark.png" alt="" /> Local Government</span><span
+            src="/assets/agencies/pagasa.png" alt="" /> PAGASA</span><span class="agency-pill"><img
+            src="/assets/agencies/phivolcs.png" alt="" /> PHIVOLCS</span><span class="agency-pill"><img
+            src="/assets/agencies/ndrrmc.png" alt="" /> NDRRMC</span><span class="agency-pill"><img
+            src="/assets/agencies/local-government-mark.png" alt="" /> Local Government</span><span
           class="divider divider-after"></span><a class="source-link" href="#emergency">Learn about our sources
           <span>→</span></a></div>
     </section>
@@ -251,42 +253,16 @@
             data-filter="contradicted">Contradicted</button><button class="filter-chip" type="button"
             data-filter="insufficient">Insufficient</button></div>
       </div>
-      <div class="checks-list" id="checks-list">
-        <article class="check-item" data-verdict="supported"><img src="assets/storm-thumb.png"
-            alt="Satellite view of a typhoon near the Philippines">
-          <div><span class="status status-supported">● Supported</span>
-            <h3>PAGASA issues clarification on circulating typhoon warning</h3>
-            <p>PAGASA clarified that there is no typhoon named Leon and no storm signals are currently in effect.</p>
-            <time>September 28, 2026</time>
-          </div><span class="item-arrow" aria-hidden="true">›</span>
-        </article>
-        <article class="check-item" data-verdict="contradicted"><img src="assets/flood-thumb.png"
-            alt="Homes surrounded by floodwater">
-          <div><span class="status status-contradicted">● Contradicted</span>
-            <h3>False claim of “mass evacuation” in Batangas City, debunked</h3>
-            <p>The local government confirmed that there is no mass evacuation in Batangas City.</p><time>August 18,
-              2026</time>
-          </div><span class="item-arrow" aria-hidden="true">›</span>
-        </article>
-        <article class="check-item" data-verdict="insufficient"><img src="assets/quake-thumb.png"
-            alt="Map graphic showing an earthquake location">
-          <div><span class="status status-insufficient">● Insufficient</span>
-            <h3>No official announcement of magnitude 6.5 earthquake in Mindanao</h3>
-            <p>PHIVOLCS said there is no recorded earthquake with magnitude 6.5 in Mindanao.</p><time>July 17,
-              2026</time>
-          </div><span class="item-arrow" aria-hidden="true">›</span>
-        </article>
-        <article class="check-item" data-verdict="supported"><img src="assets/flood-support.png"
-            alt="Residents wading through floodwater">
-          <div><span class="status status-supported">● Supported</span>
-            <h3>LGU confirms flood-control measures in affected areas</h3>
-            <p>The city government released an official statement about an ongoing flood-control operation.</p>
-            <time>October 15, 2026</time>
-          </div><span class="item-arrow" aria-hidden="true">›</span>
-        </article>
+      <div class="checks-list" id="checks-list"></div>
+      <p class="empty-state" id="empty-checks" hidden>No verified checks match your search.</p>
+      <div class="checks-pagination" id="checks-pagination" hidden>
+        <span class="checks-count-info" id="checks-count-info"></span>
+        <div class="pagination-buttons">
+          <button class="button button-secondary" id="checks-prev" type="button">Previous</button>
+          <span class="checks-page-info" id="checks-page-info">Page 1 of 1</span>
+          <button class="button button-secondary" id="checks-next" type="button">Next</button>
+        </div>
       </div>
-      <p class="empty-state" id="empty-checks" hidden>No sample checks match your search.</p>
-      <button class="button button-secondary load-more" id="load-more" type="button">Load more</button>
     </section>
 
     <section class="disaster-section" id="disaster" aria-labelledby="disaster-title">
@@ -353,12 +329,12 @@
     <section class="section-wrap emergency-section" id="emergency" aria-labelledby="emergency-title">
       <div class="emergency-hero">
         <div class="emergency-hero-copy">
-          <p class="eyebrow"><img class="icon-inline emergency-lifebuoy" src="assets/icons/header-lifebuoy.png" alt="">
+          <p class="eyebrow"><img class="icon-inline emergency-lifebuoy" src="/assets/icons/header-lifebuoy.png" alt="">
             EMERGENCY RESOURCES</p>
           <h2 id="emergency-title">Need Help? You're Not Alone.</h2>
           <p>Access official hotlines, government agencies, and trusted resources to keep you informed and safe during
             and after a disaster.</p>
-        </div><img class="emergency-illustration" src="assets/emergency-illustration.png" alt="">
+        </div><img class="emergency-illustration" src="/assets/emergency-illustration.png" alt="">
       </div>
       <div class="resource-heading"><span class="resource-icon" aria-hidden="true"><svg
             class="icon government-building-icon" viewBox="0 0 32 32" aria-hidden="true">
@@ -371,27 +347,27 @@
       </div>
       <div class="agency-grid">
         <a class="agency-card" href="https://www.pagasa.dost.gov.ph/" target="_blank" rel="noreferrer"><img
-            class="agency-logo" src="assets/agencies/pagasa.png" alt="PAGASA seal">
+            class="agency-logo" src="/assets/agencies/pagasa.png" alt="PAGASA seal">
           <h4>PAGASA</h4>
           <p>Weather forecasts, typhoon updates, and weather alerts.</p><span>Visit site →</span>
         </a>
         <a class="agency-card" href="https://www.phivolcs.dost.gov.ph/" target="_blank" rel="noreferrer"><img
-            class="agency-logo" src="assets/agencies/phivolcs.png" alt="PHIVOLCS seal">
+            class="agency-logo" src="/assets/agencies/phivolcs.png" alt="PHIVOLCS seal">
           <h4>PHIVOLCS</h4>
           <p>Earthquake and volcanic activity updates and advisories.</p><span>Visit site →</span>
         </a>
         <a class="agency-card" href="https://ndrrmc.gov.ph/" target="_blank" rel="noreferrer"><img class="agency-logo"
-            src="assets/agencies/ndrrmc.png" alt="NDRRMC seal">
+            src="/assets/agencies/ndrrmc.png" alt="NDRRMC seal">
           <h4>NDRRMC</h4>
           <p>Disaster response and risk reduction information.</p><span>Visit site →</span>
         </a>
         <a class="agency-card" href="https://www.dswd.gov.ph/" target="_blank" rel="noreferrer"><img class="agency-logo"
-            src="assets/agencies/dswd-complete.png" alt="DSWD seal">
+            src="/assets/agencies/dswd-complete.png" alt="DSWD seal">
           <h4>DSWD</h4>
           <p>Relief operations, family assistance, and social services.</p><span>Visit site →</span>
         </a>
         <a class="agency-card" href="https://dfa.gov.ph/" target="_blank" rel="noreferrer"><img class="agency-logo"
-            src="assets/agencies/dfa.png" alt="DFA seal">
+            src="/assets/agencies/dfa.png" alt="DFA seal">
           <h4>DFA</h4>
           <p>Travel advisories and assistance for Filipinos abroad.</p><span>Visit site →</span>
         </a>
@@ -407,33 +383,33 @@
         </div>
       </div>
       <div class="hotline-grid">
-        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/ndrrmc.png" alt="NDRRMC seal">
+        <article class="hotline-card"><img class="agency-logo" src="/assets/agencies/ndrrmc.png" alt="NDRRMC seal">
           <div>
             <h4>NDRRMC</h4><strong>(02) 8911 5061</strong>
             <p>Disaster response hotline</p>
           </div>
         </article>
-        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/red-cross.png"
+        <article class="hotline-card"><img class="agency-logo" src="/assets/agencies/red-cross.png"
             alt="Philippine Red Cross seal">
           <div>
             <h4>PH Red Cross</h4><strong>+63 (2) 8790-2300</strong>
             <p>Emergency assistance</p>
           </div>
         </article>
-        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/dswd-complete.png" alt="DSWD seal">
+        <article class="hotline-card"><img class="agency-logo" src="/assets/agencies/dswd-complete.png" alt="DSWD seal">
           <div>
             <h4>DSWD</h4><strong>(02) 8931 8101</strong>
             <p>Social welfare and relief</p>
           </div>
         </article>
-        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/pnp.png"
+        <article class="hotline-card"><img class="agency-logo" src="/assets/agencies/pnp.png"
             alt="Philippine National Police seal">
           <div>
             <h4>PNP</h4><strong>911</strong>
             <p>National emergency hotline</p>
           </div>
         </article>
-        <article class="hotline-card"><img class="agency-logo" src="assets/agencies/bfp-complete-final.png"
+        <article class="hotline-card"><img class="agency-logo" src="/assets/agencies/bfp-complete-final.png"
             alt="Bureau of Fire Protection seal">
           <div>
             <h4>BFP</h4><strong>(02) 8426-0219</strong>
@@ -520,20 +496,20 @@
         show the verdict with the evidence behind it. Each verdict has its own label and symbol, so it never depends on
         color alone.</p>
       <div class="verdict-key">
-        <article class="key-supported"><img class="verdict-icon" src="assets/icons/verdict-supported-guide.png" alt="">
+        <article class="key-supported"><img class="verdict-icon" src="/assets/icons/verdict-supported-guide.png" alt="">
           <div>
             <h4>Supported</h4>
             <p>Official or credible sources confirm the claim.</p>
           </div>
         </article>
-        <article class="key-contradicted"><img class="verdict-icon" src="assets/icons/verdict-contradicted-guide.png"
+        <article class="key-contradicted"><img class="verdict-icon" src="/assets/icons/verdict-contradicted-guide.png"
             alt="">
           <div>
             <h4>Contradicted</h4>
             <p>Reliable sources contradict the claim.</p>
           </div>
         </article>
-        <article class="key-insufficient"><img class="verdict-icon" src="assets/icons/verdict-insufficient-guide.png"
+        <article class="key-insufficient"><img class="verdict-icon" src="/assets/icons/verdict-insufficient-guide.png"
             alt="">
           <div>
             <h4>Insufficient Evidence</h4>
