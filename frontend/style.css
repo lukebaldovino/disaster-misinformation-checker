@@ -768,3 +768,62 @@ h1, h2, .hazard-panel h3, .section-heading h3, .before-after-heading h3, .tip-pa
   .section-wrap { width: 100%; }
   .checklist-panel, .panel { box-shadow: none; break-inside: avoid; }
 }
+
+a.check-item { color: inherit; text-decoration: none; cursor: pointer; }
+a.check-item:focus-visible { outline: 3px solid #126d8b; outline-offset: 2px; }
+.checks-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-top: 20px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; background: white; }
+.checks-count-info { color: #567488; font-size: 13px; font-weight: 700; }
+.pagination-buttons { display: flex; align-items: center; gap: 12px; }
+.pagination-buttons .button { min-height: 40px; padding: 8px 16px; }
+.pagination-buttons .button:disabled { opacity: .45; cursor: not-allowed; }
+.checks-page-info { color: var(--ink); font-size: 13px; font-weight: 800; }
+
+.share-status { min-height: 18px; margin: 12px 0 0; color: #36596e; font-size: 13px; font-weight: 700; }
+.share-actions .button:disabled { opacity: .55; cursor: not-allowed; }
+
+.sidebar-empty { margin: 12px 0 0; color: #567488; font-size: 12px; }
+
+.unavailable-card { max-width: 720px; padding: 32px; border: 1px solid var(--line); border-radius: 20px; background: white; box-shadow: var(--shadow); }
+.unavailable-card h1 { margin: 18px 0 10px; color: var(--ink); font-size: clamp(24px, 3vw, 34px); line-height: 1.15; }
+.unavailable-card p { margin: 0 0 22px; color: #4c6779; font-size: 15px; line-height: 1.55; }
+.unavailable-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+
+body.is-shared-result-page .home-intro,
+body.is-shared-result-page #claim-form,
+body.is-shared-result-page .home-section > .section-heading,
+body.is-shared-result-page .steps-grid,
+body.is-shared-result-page .trusted-strip { display: none; }
+
+.share-card-export { position: fixed; left: -9999px; top: 0; width: 960px; padding: 36px 40px; border: 2px solid #d7e2e7; border-radius: 24px; background: #f8f7f3; color: #0f3646; font-family: 'Nunito Sans', Arial, sans-serif; box-sizing: border-box; z-index: -1; }
+.share-card-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-bottom: 22px; border-bottom: 1px solid #d5dfe4; }
+.share-card-brand { display: flex; align-items: center; gap: 14px; }
+.share-card-brand img { height: 52px; width: auto; max-width: 240px; object-fit: contain; }
+.share-card-brand strong { display: block; font-family: 'Archivo Black', Arial, sans-serif; font-size: 24px; color: #0f3646; letter-spacing: -.01em; }
+.share-card-brand span { display: block; color: #4b6a7d; font-size: 14px; font-weight: 700; }
+.share-card-date { text-align: right; }
+.share-card-date span { display: block; color: #587588; font-size: 11px; font-weight: 900; letter-spacing: .09em; }
+.share-card-date strong { display: block; margin-top: 3px; color: #0f3646; font-size: 14px; font-weight: 800; }
+.share-card-eyebrow { display: block; color: #587588; font-size: 12px; font-weight: 900; letter-spacing: .1em; }
+.share-card-claim { margin-top: 22px; padding: 22px 26px; border: 1px solid #d5dfe4; border-radius: 18px; background: white; }
+.share-card-claim p { margin: 10px 0 0; color: #0f3646; font-size: 22px; font-weight: 800; line-height: 1.4; overflow-wrap: break-word; }
+.share-card-verdict { display: flex; align-items: center; gap: 22px; margin-top: 18px; padding: 24px 28px; border-radius: 18px; color: white; background: #b92721; }
+.share-card-verdict img { width: 76px; height: 76px; object-fit: contain; flex: 0 0 76px; }
+.share-card-verdict .share-card-eyebrow { color: rgb(255 255 255 / 85%); }
+.share-card-verdict h2 { margin: 4px 0 8px; font-family: 'Archivo Black', Arial, sans-serif; font-size: 34px; line-height: 1.05; color: white; }
+.share-card-verdict p { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.45; overflow-wrap: break-word; }
+.share-card-export.is-supported .share-card-verdict { background: #e4f3eb; color: #176844; }
+.share-card-export.is-supported .share-card-verdict .share-card-eyebrow,
+.share-card-export.is-supported .share-card-verdict h2 { color: #176844; }
+.share-card-export.is-supported .share-card-verdict p { color: #294f42; }
+.share-card-export.is-insufficient .share-card-verdict { background: #fff1d6; color: #d65e29; }
+.share-card-export.is-insufficient .share-card-verdict .share-card-eyebrow,
+.share-card-export.is-insufficient .share-card-verdict h2 { color: #d65e29; }
+.share-card-export.is-insufficient .share-card-verdict p { color: #425d6b; }
+.share-card-footer { margin-top: 22px; padding-top: 16px; border-top: 1px solid #d5dfe4; }
+.share-card-url { margin: 0 0 8px; color: #075b78; font-size: 13px; font-weight: 800; word-break: break-all; }
+.share-card-disclaimer { margin: 0; color: #5f7583; font-size: 12px; line-height: 1.5; }
+
+@media (max-width: 760px) {
+  .checks-pagination { justify-content: center; text-align: center; }
+  .unavailable-card { padding: 22px; }
+}

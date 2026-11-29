@@ -18,16 +18,31 @@ for import_path in (str(REPOSITORY_ROOT), str(APP_DIR)):
 
 load_dotenv(REPOSITORY_ROOT / ".env")
 
-from fastapi import FastAPI, status
+from apscheduler.triggers.interval import IntervalTrigger
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from api.routes.checker import router
 from backend.app.document_management.registry import (
     DEFAULT_REGISTRY_PATH,
     DocumentRegistry,
 )
 from backend.app.worker.scheduler import DEFAULT_FORECAST_URL, build_scheduler
+from services.latest_checks_db import delete_expired_checks, init_latest_checks_db
 
 LOGGER = logging.getLogger("tamaraw.api")
+FRONTEND_DIR = REPOSITORY_ROOT / "frontend"
+_FRONTEND_TOP_LEVEL_FILES = frozenset(
+    {
+        "style.css",
+        "app.js",
+        "api.js",
+        "result-renderer.js",
+        "latest-checks.js",
+        "share-card.js",
+    }
+)
 DEFAULT_MAX_REQUEST_BYTES = 16384
 DEFAULT_CORS_ORIGINS = ("http://127.0.0.1:5500", "http://localhost:5500")
 REGISTRY_PATH = Path(os.getenv("TAMARAW_REGISTRY_DB", DEFAULT_REGISTRY_PATH))
@@ -143,8 +158,22 @@ async def _send_payload_too_large(send: Any) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
+def _cleanup_expired_checks_job() -> None:
+    try:
+        deleted = delete_expired_checks()
+        if deleted:
+            LOGGER.info("Deleted %s expired public check records", deleted)
+    except Exception as exc:
+        LOGGER.error("Expired public checks cleanup failed (%s)", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    try:
+        init_latest_checks_db()
+    except Exception as exc:
+        LOGGER.error("Failed to initialize latest_checks database (%s)", type(exc).__name__)
+
     registry = DocumentRegistry(REGISTRY_PATH)
     registry.upsert_source_config(
         "PAGASA", "PAGASA", "pagasa", check_interval_seconds=PAGASA_INTERVAL_SECONDS
@@ -179,6 +208,24 @@ async def lifespan(_app: FastAPI):
         coalesce=True,
         replace_existing=True,
     )
+    scheduler.add_job(
+        _cleanup_expired_checks_job,
+        IntervalTrigger(hours=24, timezone="UTC"),
+        id="maintenance:latest_checks_cleanup",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+        misfire_grace_time=3600,
+    )
+    scheduler.add_job(
+        _cleanup_expired_checks_job,
+        "date",
+        run_date=None,
+        id="maintenance:latest_checks_cleanup:startup",
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
     scheduler.start()
     LOGGER.info(
         "Workers started: PAGASA every %s seconds; PHIVOLCS every %s seconds",
@@ -205,11 +252,38 @@ app.add_middleware(
 app.include_router(router, prefix="/api")
 
 
-@app.get("/")
-async def read_root():
-    return {"message": "Hello World"}
-
-
 @app.get("/api/health")
 async def health_check():
     return {"status": "ok"}
+
+
+@app.get("/", include_in_schema=False)
+async def serve_index():
+    index_path = FRONTEND_DIR / "index.html"
+    if index_path.is_file():
+        return FileResponse(index_path)
+    return {"message": "Tama Raw API"}
+
+
+@app.get("/checks/{public_id}", include_in_schema=False)
+async def serve_shared_check_page(public_id: str):
+    index_path = FRONTEND_DIR / "index.html"
+    if index_path.is_file():
+        return FileResponse(index_path)
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Frontend not found.")
+
+
+if (FRONTEND_DIR / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND_DIR / "assets"), name="assets")
+if (FRONTEND_DIR / "vendor").is_dir():
+    app.mount("/vendor", StaticFiles(directory=FRONTEND_DIR / "vendor"), name="vendor")
+
+
+@app.get("/{filename}", include_in_schema=False)
+async def serve_frontend_file(filename: str):
+    if filename not in _FRONTEND_TOP_LEVEL_FILES:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    file_path = FRONTEND_DIR / filename
+    if not file_path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    return FileResponse(file_path)

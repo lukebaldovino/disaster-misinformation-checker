@@ -1,8 +1,22 @@
-const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000';
+const DEFAULT_API_BASE_URL =
+  window.location.port === '5500'
+    ? 'http://127.0.0.1:8000'
+    : window.location.origin;
 
 export const API_BASE_URL = (
   window.TAMARAW_API_BASE_URL || DEFAULT_API_BASE_URL
 ).replace(/\/+$/, '');
+
+const VALID_VERDICTS = ['SUPPORTED', 'CONTRADICTED', 'INSUFFICIENT_EVIDENCE'];
+const VALID_THUMBNAIL_CATEGORIES = [
+  'Earthquake',
+  'Typhoon / Tropical Cyclone',
+  'Flood / Heavy Rainfall',
+  'Volcano',
+  'Tsunami',
+  'Landslide',
+  'Other / General Disaster',
+];
 
 export class ApiError extends Error {
   constructor(message, status = 0, stage = null) {
@@ -50,7 +64,6 @@ function validateRejection(payload) {
 }
 
 function validateAssessment(payload) {
-  const validVerdicts = ['SUPPORTED', 'CONTRADICTED', 'INSUFFICIENT_EVIDENCE'];
   const validSources = payload && Array.isArray(payload.sources)
     && payload.sources.every(item => item
       && typeof item === 'object'
@@ -70,15 +83,37 @@ function validateAssessment(payload) {
     && typeof payload.evidence_strength.bars === 'number'
     && typeof payload.evidence_strength.summary === 'string';
 
+  const validPublicId = payload?.public_id === undefined
+    || payload?.public_id === null
+    || typeof payload?.public_id === 'string';
+  const validCreatedAt = payload?.created_at === undefined
+    || payload?.created_at === null
+    || typeof payload?.created_at === 'string';
+
   if (!payload || typeof payload !== 'object'
       || typeof payload.claim !== 'string'
-      || !validVerdicts.includes(payload.verdict)
+      || !VALID_VERDICTS.includes(payload.verdict)
       || typeof payload.verdict_summary !== 'string'
       || typeof payload.explanation !== 'string'
       || !validComparison
       || !validStrength
-      || !validSources) {
+      || !validSources
+      || !validPublicId
+      || !validCreatedAt) {
     throw new ApiError('The backend returned an unexpected response.');
+  }
+  return payload;
+}
+
+function validatePublicCheckItem(payload) {
+  if (!payload || typeof payload !== 'object'
+      || typeof payload.public_id !== 'string'
+      || typeof payload.claim !== 'string'
+      || !VALID_VERDICTS.includes(payload.verdict)
+      || typeof payload.summary !== 'string'
+      || !VALID_THUMBNAIL_CATEGORIES.includes(payload.thumbnail_category)
+      || typeof payload.created_at !== 'string') {
+    throw new ApiError('The backend returned an unexpected public check item.');
   }
   return payload;
 }
@@ -238,4 +273,106 @@ export async function checkClaimStream(claim, { onStage, signal } = {}) {
     throw new ApiError('Verification ended before a verdict was received.');
   }
   return finalAssessment;
+}
+
+export async function fetchRecentChecks({
+  search = '',
+  verdict = '',
+  limit = 10,
+  offset = 0,
+  signal,
+} = {}) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  const trimmedSearch = typeof search === 'string' ? search.trim() : '';
+  if (trimmedSearch) {
+    params.set('search', trimmedSearch);
+  }
+  if (VALID_VERDICTS.includes(verdict)) {
+    params.set('verdict', verdict);
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/checks/recent?${params.toString()}`, {
+      signal,
+    });
+  } catch (error) {
+    if (error && error.name === 'AbortError') {
+      throw error;
+    }
+    throw new ApiError(
+      'Unable to load recent checks. Make sure the FastAPI server is running.',
+    );
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    throw new ApiError(
+      getErrorMessage(payload, response.status),
+      response.status,
+    );
+  }
+
+  if (!payload || typeof payload !== 'object'
+      || !Array.isArray(payload.items)
+      || typeof payload.total !== 'number'
+      || typeof payload.limit !== 'number'
+      || typeof payload.offset !== 'number'
+      || typeof payload.has_more !== 'boolean') {
+    throw new ApiError('The backend returned an unexpected recent checks response.');
+  }
+
+  return {
+    items: payload.items.map(validatePublicCheckItem),
+    total: payload.total,
+    limit: payload.limit,
+    offset: payload.offset,
+    has_more: payload.has_more,
+  };
+}
+
+export async function fetchPublicCheck(publicId, { signal } = {}) {
+  let response;
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/api/checks/${encodeURIComponent(publicId)}`,
+      { signal },
+    );
+  } catch (error) {
+    if (error && error.name === 'AbortError') {
+      throw error;
+    }
+    throw new ApiError(
+      'Unable to load this verification result. Make sure the FastAPI server is running.',
+    );
+  }
+
+  if (response.status === 404) {
+    return null;
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    throw new ApiError(
+      getErrorMessage(payload, response.status),
+      response.status,
+    );
+  }
+
+  return validatePublicCheckItem(payload);
 }

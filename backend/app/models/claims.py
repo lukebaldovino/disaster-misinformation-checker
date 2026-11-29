@@ -30,6 +30,15 @@ class ClaimRequest(BaseModel):
 
 
 Verdict = Literal["SUPPORTED", "CONTRADICTED", "INSUFFICIENT_EVIDENCE"]
+ThumbnailCategory = Literal[
+    "Earthquake",
+    "Typhoon / Tropical Cyclone",
+    "Flood / Heavy Rainfall",
+    "Volcano",
+    "Tsunami",
+    "Landslide",
+    "Other / General Disaster",
+]
 RejectionReason = Literal["UNRELATED", "UNSAFE_INPUT"]
 SourceCategory = Literal["official_agency", "lgu", "news", "social_media", "other"]
 RetrievalOrigin = Literal["pinecone", "tavily", "both"]
@@ -161,6 +170,29 @@ class ClaimAssessment(BaseModel):
     comparison: ClaimComparison
     evidence_strength: EvidenceStrength
     sources: list[SourceCitation]
+    public_id: str | None = None
+    created_at: str | None = None
+
+
+class PublicCheckItem(BaseModel):
+    """Publicly shareable verification summary stored in Latest Checks."""
+
+    public_id: str
+    claim: str
+    verdict: Verdict
+    summary: str
+    thumbnail_category: ThumbnailCategory
+    created_at: str
+
+
+class RecentChecksResponse(BaseModel):
+    """Paginated response for GET /api/checks/recent."""
+
+    items: list[PublicCheckItem]
+    total: int
+    limit: int
+    offset: int
+    has_more: bool
 
 
 class ClaimRejection(BaseModel):
