@@ -131,6 +131,11 @@ def now_manila() -> datetime:
     return datetime.now(MANILA_TZ)
 
 
+def format_manila_iso(dt: datetime | None = None) -> str:
+    """Return an ISO-8601 timestamp string anchored in Asia/Manila."""
+    return ensure_manila(dt).isoformat()
+
+
 def ensure_manila(dt: datetime | None) -> datetime:
     """Normalize a datetime to Asia/Manila, assuming UTC if naive."""
     if dt is None:
@@ -406,4 +411,53 @@ def classify_evidence_freshness(
     if age_days <= 7:
         return "recent", age_days, iso_date
     return "stale", age_days, iso_date
+
+
+def is_source_outdated_for_claim(
+    *,
+    freshness_status: FreshnessStatus,
+    source_date: str | None,
+    valid_until: str | None,
+    temporal_scope: str | None,
+    profile: ClaimTemporalProfile,
+) -> bool:
+    """Return True when a source is too old or expired to establish a time-sensitive claim."""
+    if not profile.is_time_sensitive:
+        return False
+    if temporal_scope == "evergreen_guide" or freshness_status == "evergreen":
+        return False
+    if freshness_status in {"stale", "expired", "historical"}:
+        return True
+    if freshness_status == "undated" or profile.target_date is None:
+        return False
+
+    parsed_source = parse_date_to_manila(source_date)
+    if parsed_source is None:
+        return False
+    source_day = parsed_source.date()
+    if source_day >= profile.target_date:
+        return False
+
+    parsed_valid = parse_date_to_manila(valid_until)
+    if parsed_valid is not None and parsed_valid.date() >= profile.target_date:
+        return False
+
+    days_before_target = (profile.target_date - source_day).days
+    if days_before_target > 1:
+        return True
+
+    day_specific_triggers = {
+        "today",
+        "ngayon",
+        "this morning",
+        "this afternoon",
+        "this evening",
+        "tonight",
+    }
+    if (
+        temporal_scope not in {"cyclone_bulletin", "volcano_bulletin"}
+        and any(trigger in day_specific_triggers for trigger in profile.matched_triggers)
+    ):
+        return True
+    return False
 

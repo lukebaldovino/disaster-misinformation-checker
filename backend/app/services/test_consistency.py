@@ -28,13 +28,17 @@ class RepeatedClaimConsistencyTests(unittest.IsolatedAsyncioTestCase):
                 {
                     "verdict": "SUPPORTED",
                     "verdict_summary": "Official advisories confirm rainfall warning today.",
-                    "explanation": "Current PAGASA and LGU advisories match the claim.",
+                    "explanation": {
+                        "summary": "Current PAGASA and LGU advisories match the claim.",
+                        "evidence_assessment": "Official weather and LGU notices confirm the rainfall warning and suspension.",
+                        "limitation": "Coverage is limited to the retrieved advisories.",
+                    },
                     "claim_points": ["Heavy rainfall warning today"],
                     "source_points": ["PAGASA issued current rainfall warning"],
                     "source_assessments": [
-                        {"id": "S1", "relevance": "high", "stance": "supports", "corroboration_group": "rain-1"},
-                        {"id": "S2", "relevance": "high", "stance": "supports", "corroboration_group": "rain-2"},
-                        {"id": "S3", "relevance": "medium", "stance": "supports", "corroboration_group": "rain-2"},
+                        {"id": "S1", "classification": "RELEVANT", "relevance": "high", "stance": "supports", "corroboration_group": "rain-1"},
+                        {"id": "S2", "classification": "RELEVANT", "relevance": "high", "stance": "supports", "corroboration_group": "rain-2"},
+                        {"id": "S3", "classification": "RELEVANT", "relevance": "medium", "stance": "supports", "corroboration_group": "rain-2"},
                     ],
                 }
             )
@@ -106,11 +110,15 @@ class RepeatedClaimConsistencyTests(unittest.IsolatedAsyncioTestCase):
                     {
                         "verdict": "INSUFFICIENT_EVIDENCE",
                         "verdict_summary": "No current official advisory found.",
-                        "explanation": "Retrieved sources lack current confirmation.",
+                        "explanation": {
+                            "summary": "Retrieved sources lack current confirmation.",
+                            "evidence_assessment": "The available notice is undated and cannot verify a current event.",
+                            "limitation": "No dated official advisory for today was retrieved.",
+                        },
                         "claim_points": ["Rainfall suspension today"],
                         "source_points": [],
                         "source_assessments": [
-                            {"id": "S1", "relevance": "low", "stance": "neutral_or_context"}
+                            {"id": "S1", "classification": "CONTEXTUAL", "relevance": "low", "stance": "neutral_or_context"}
                         ],
                     }
                 )

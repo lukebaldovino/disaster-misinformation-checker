@@ -1,7 +1,11 @@
 import re
+from datetime import datetime
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field, field_validator
+
+_MANILA_TZ = ZoneInfo("Asia/Manila")
 
 CLAIM_MIN_LENGTH = 5
 CLAIM_MAX_LENGTH = 1000
@@ -44,7 +48,19 @@ SourceCategory = Literal["official_agency", "lgu", "news", "social_media", "othe
 RetrievalOrigin = Literal["pinecone", "tavily", "both"]
 RelevanceLevel = Literal["high", "medium", "low"]
 SourceStance = Literal["supports", "contradicts", "neutral_or_context", "irrelevant"]
+SourceRelevanceClass = Literal["RELEVANT", "CONTEXTUAL", "UNRELATED", "OUTDATED"]
 StrengthLevel = Literal["STRONG", "MODERATE", "WEAK", "NONE"]
+
+
+def _clean_bounded_text(value: str, *, field_name: str, max_chars: int) -> str:
+    cleaned = " ".join(_CONTROL_CHAR_RE.sub("", value).split()).strip()
+    if not cleaned:
+        raise ValueError(f"{field_name} must not be blank")
+    return cleaned[:max_chars]
+
+
+def _default_manila_timestamp() -> str:
+    return datetime.now(_MANILA_TZ).isoformat()
 
 
 class EvidenceItem(BaseModel):
@@ -89,7 +105,36 @@ class SourceCitation(BaseModel):
     origin: RetrievalOrigin
     relevance: RelevanceLevel | None = None
     stance: SourceStance | None = None
+    classification: SourceRelevanceClass = "CONTEXTUAL"
+    classification_label: str = "Contextual"
     date: str | None = None
+
+
+class StructuredExplanation(BaseModel):
+    """Structured user-facing verification explanation."""
+
+    summary: str = Field(min_length=1)
+    evidence_assessment: str = Field(min_length=1)
+    limitation: str = Field(min_length=1)
+
+    @field_validator("summary")
+    @classmethod
+    def validate_summary(cls, value: str) -> str:
+        return _clean_bounded_text(value, field_name="explanation.summary", max_chars=600)
+
+    @field_validator("evidence_assessment")
+    @classmethod
+    def validate_evidence_assessment(cls, value: str) -> str:
+        return _clean_bounded_text(
+            value, field_name="explanation.evidence_assessment", max_chars=1200
+        )
+
+    @field_validator("limitation")
+    @classmethod
+    def validate_limitation(cls, value: str) -> str:
+        return _clean_bounded_text(
+            value, field_name="explanation.limitation", max_chars=800
+        )
 
 
 class ClaimComparison(BaseModel):
@@ -116,6 +161,7 @@ class SourceAssessment(BaseModel):
     id: str
     relevance: RelevanceLevel = "medium"
     stance: SourceStance = "neutral_or_context"
+    classification: SourceRelevanceClass | None = None
     corroboration_group: str | None = None
 
     @field_validator("id")
@@ -140,7 +186,7 @@ class SourceAssessment(BaseModel):
 class GeminiAssessment(BaseModel):
     verdict: Verdict
     verdict_summary: str = Field(min_length=1)
-    explanation: str = Field(min_length=1)
+    explanation: StructuredExplanation
     claim_points: list[str] = Field(default_factory=list)
     source_points: list[str] = Field(default_factory=list)
     source_assessments: list[SourceAssessment] = Field(default_factory=list)
@@ -148,27 +194,19 @@ class GeminiAssessment(BaseModel):
     @field_validator("verdict_summary")
     @classmethod
     def validate_verdict_summary(cls, value: str) -> str:
-        cleaned = " ".join(_CONTROL_CHAR_RE.sub("", value).split()).strip()
-        if not cleaned:
-            raise ValueError("verdict_summary must not be blank")
-        return cleaned[:600]
-
-    @field_validator("explanation")
-    @classmethod
-    def validate_explanation(cls, value: str) -> str:
-        cleaned = " ".join(_CONTROL_CHAR_RE.sub("", value).split()).strip()
-        if not cleaned:
-            raise ValueError("explanation must not be blank")
-        return cleaned[:2500]
+        return _clean_bounded_text(value, field_name="verdict_summary", max_chars=600)
 
 
 class ClaimAssessment(BaseModel):
     claim: str
     verdict: Verdict
     verdict_summary: str
-    explanation: str
+    explanation: StructuredExplanation
     comparison: ClaimComparison
     evidence_strength: EvidenceStrength
+    sources_retrieved: int = Field(default=0, ge=0)
+    relevant_sources: int = Field(default=0, ge=0)
+    verification_timestamp: str = Field(default_factory=_default_manila_timestamp)
     sources: list[SourceCitation]
     public_id: str | None = None
     created_at: str | None = None

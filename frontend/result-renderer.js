@@ -29,6 +29,13 @@ const BADGE_CLASSES = {
   other: 'source-badge-other',
 };
 
+const CLASSIFICATION_BADGES = {
+  RELEVANT: { label: 'Relevant', className: 'relevance-badge-relevant' },
+  CONTEXTUAL: { label: 'Contextual', className: 'relevance-badge-contextual' },
+  OUTDATED: { label: 'Outdated', className: 'relevance-badge-outdated' },
+  UNRELATED: { label: 'Unrelated', className: 'relevance-badge-unrelated' },
+};
+
 const $ = selector => document.querySelector(selector);
 
 function safeHttpUrl(value) {
@@ -95,74 +102,135 @@ function renderEvidenceStrength(strength) {
     bar.classList.toggle('is-active', index < activeBars);
   });
 
-  summaryEl.textContent = strength?.summary || 'None · 0 sources';
+  summaryEl.textContent = strength?.summary || 'None · 0 relevant sources';
   box.hidden = false;
 }
 
-function renderSources(sources) {
+function renderEvidenceOverview({ sourcesRetrieved, relevantSources, strength }) {
+  const overview = $('#evidence-overview');
+  const retrievedEl = $('#overview-retrieved');
+  const relevantEl = $('#overview-relevant');
+  const strengthEl = $('#overview-strength');
+
+  const retrieved = Number(sourcesRetrieved ?? 0);
+  const relevant = Number(relevantSources ?? 0);
+
+  retrievedEl.textContent = `${retrieved} ${retrieved === 1 ? 'source' : 'sources'} retrieved`;
+  relevantEl.textContent = `${relevant} ${relevant === 1 ? 'relevant source' : 'relevant sources'}`;
+  relevantEl.classList.toggle('is-positive', relevant > 0);
+  relevantEl.classList.toggle('is-none', relevant === 0);
+  strengthEl.textContent = `Evidence strength: ${strength?.label || 'None'}`;
+
+  overview.hidden = false;
+}
+
+function buildSourceCard(item) {
+  const card = document.createElement('article');
+  card.className = 'source-card';
+
+  const header = document.createElement('div');
+  header.className = 'source-card-header';
+
+  const meta = document.createElement('div');
+  meta.className = 'source-card-meta';
+
+  const heading = document.createElement('h3');
+  heading.className = 'source-card-title';
+  heading.textContent = item.title || item.source_name || 'Untitled source';
+
+  const subtitle = document.createElement('p');
+  subtitle.className = 'source-card-subtitle';
+  subtitle.textContent = item.date ? `${item.subtitle} · ${item.date}` : item.subtitle;
+
+  meta.append(heading, subtitle);
+
+  const badges = document.createElement('div');
+  badges.className = 'source-badges';
+
+  const classificationInfo = CLASSIFICATION_BADGES[item.classification];
+  if (classificationInfo || item.classification_label) {
+    const relevanceBadge = document.createElement('span');
+    relevanceBadge.className = `source-badge ${classificationInfo?.className || 'relevance-badge-contextual'}`;
+    relevanceBadge.textContent = item.classification_label || classificationInfo.label;
+    badges.append(relevanceBadge);
+  }
+
+  const badge = document.createElement('span');
+  const badgeTone = BADGE_CLASSES[item.source_type] || 'source-badge-other';
+  badge.className = `source-badge ${badgeTone}`;
+  badge.textContent = item.source_type_label;
+  badges.append(badge);
+
+  header.append(meta, badges);
+  card.append(header);
+
+  const sourceUrl = safeHttpUrl(item.url);
+  if (sourceUrl) {
+    const link = document.createElement('a');
+    link.className = 'source-open-link';
+    link.href = sourceUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.append(createExternalLinkIcon(), document.createTextNode('Open source'));
+    card.append(link);
+  } else {
+    const unavailable = document.createElement('span');
+    unavailable.className = 'source-unavailable';
+    unavailable.textContent = 'Source link unavailable';
+    card.append(unavailable);
+  }
+
+  return card;
+}
+
+function renderSources(sources, { relevantSources = 0 } = {}) {
   const section = $('#supporting-sources');
   const list = $('#evidence-list');
   list.replaceChildren();
   section.hidden = false;
 
-  if (!sources.length) {
+  const primarySources = sources.filter(item => item.classification !== 'UNRELATED');
+  const unrelatedSources = sources.filter(item => item.classification === 'UNRELATED');
+
+  if (!primarySources.length) {
     const empty = document.createElement('p');
     empty.className = 'empty-evidence';
     empty.textContent =
-      'No relevant sources were found for this claim. Check PAGASA, PHIVOLCS, or NDRRMC directly for live updates.';
+      'No relevant or contextual sources were found for this claim. Check PAGASA, PHIVOLCS, or NDRRMC directly for live updates.';
     list.append(empty);
-    return;
+  } else {
+    if (relevantSources === 0) {
+      const notice = document.createElement('p');
+      notice.className = 'empty-evidence';
+      notice.textContent =
+        'None of the retrieved sources directly confirm or refute this claim. The items below are background context or outdated records only.';
+      list.append(notice);
+    }
+    primarySources.forEach(item => {
+      list.append(buildSourceCard(item));
+    });
   }
 
-  sources.forEach(item => {
-    const card = document.createElement('article');
-    card.className = 'source-card';
+  if (unrelatedSources.length) {
+    const details = document.createElement('details');
+    details.className = 'unrelated-sources-toggle';
 
-    const header = document.createElement('div');
-    header.className = 'source-card-header';
+    const summary = document.createElement('summary');
+    const noun = unrelatedSources.length === 1 ? 'source' : 'sources';
+    summary.textContent = `View ${unrelatedSources.length} unrelated retrieved ${noun}`;
 
-    const meta = document.createElement('div');
-    meta.className = 'source-card-meta';
+    const nestedList = document.createElement('div');
+    nestedList.className = 'unrelated-sources-list';
+    unrelatedSources.forEach(item => {
+      nestedList.append(buildSourceCard(item));
+    });
 
-    const heading = document.createElement('h3');
-    heading.className = 'source-card-title';
-    heading.textContent = item.title || item.source_name || 'Untitled source';
-
-    const subtitle = document.createElement('p');
-    subtitle.className = 'source-card-subtitle';
-    subtitle.textContent = item.subtitle;
-
-    meta.append(heading, subtitle);
-
-    const badge = document.createElement('span');
-    const badgeTone = BADGE_CLASSES[item.source_type] || 'source-badge-other';
-    badge.className = `source-badge ${badgeTone}`;
-    badge.textContent = item.source_type_label;
-
-    header.append(meta, badge);
-    card.append(header);
-
-    const sourceUrl = safeHttpUrl(item.url);
-    if (sourceUrl) {
-      const link = document.createElement('a');
-      link.className = 'source-open-link';
-      link.href = sourceUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.append(createExternalLinkIcon(), document.createTextNode('Open source'));
-      card.append(link);
-    } else {
-      const unavailable = document.createElement('span');
-      unavailable.className = 'source-unavailable';
-      unavailable.textContent = 'Source link unavailable';
-      card.append(unavailable);
-    }
-
-    list.append(card);
-  });
+    details.append(summary, nestedList);
+    list.append(details);
+  }
 }
 
-function applyVerdictHeader({ claim, verdictKey, summary, checkedAt }) {
+function applyVerdictHeader({ claim, verdictKey, summary, checkedAt, allowNowFallback = false }) {
   const verdict = VERDICTS[verdictKey] || VERDICTS.INSUFFICIENT_EVIDENCE;
   const verdictBox = $('#verdict-box');
   verdictBox.classList.remove(
@@ -183,7 +251,11 @@ function applyVerdictHeader({ claim, verdictKey, summary, checkedAt }) {
   $('#verdict-image').alt = verdict.alt;
   $('#claim-type').textContent = 'CLAIM SUBMITTED';
   $('#claim-source').textContent = 'Source of claim: Claim text submitted';
-  $('#claim-checked-time').textContent = `Checked on ${formatDateTimeLabel(checkedAt)}`;
+  const timeLabel = formatDateTimeLabel(checkedAt, { allowNowFallback });
+  $('#claim-checked-time').textContent =
+    timeLabel === 'Timestamp unavailable'
+      ? 'Checked time unavailable'
+      : `Checked on ${timeLabel}`;
 }
 
 function resetSharePanelState({ publicId }) {
@@ -216,16 +288,26 @@ export function renderAssessment(assessment) {
   applyVerdictHeader({
     claim: assessment.claim,
     verdictKey: assessment.verdict,
-    summary: assessment.verdict_summary || assessment.explanation,
-    checkedAt: assessment.created_at,
+    summary: assessment.verdict_summary || assessment.explanation?.summary || '',
+    checkedAt: assessment.verification_timestamp || assessment.created_at,
   });
-  $('#result-explanation').textContent = assessment.explanation;
+
+  $('#result-explanation-summary').textContent = assessment.explanation?.summary || '';
+  $('#result-explanation-assessment').textContent = assessment.explanation?.evidence_assessment || '';
+  $('#result-explanation-limitation').textContent = assessment.explanation?.limitation || '';
+  $('#explanation-assessment-block').hidden = false;
+  $('#explanation-limitation-block').hidden = false;
 
   renderEvidenceStrength(assessment.evidence_strength);
+  renderEvidenceOverview({
+    sourcesRetrieved: assessment.sources_retrieved,
+    relevantSources: assessment.relevant_sources,
+    strength: assessment.evidence_strength,
+  });
   $('#evacuation-warning').hidden = false;
   $('#why-card').hidden = false;
   renderComparison(assessment.comparison);
-  renderSources(assessment.sources);
+  renderSources(assessment.sources, { relevantSources: assessment.relevant_sources });
   resetSharePanelState({ publicId: assessment.public_id });
   $('#result-view').hidden = false;
 }
@@ -242,6 +324,7 @@ export function renderPublicCheck(record) {
   });
 
   $('#evidence-strength').hidden = true;
+  $('#evidence-overview').hidden = true;
   $('#evacuation-warning').hidden = false;
   $('#why-card').hidden = true;
   $('#claim-comparison').hidden = true;
@@ -279,13 +362,17 @@ export function renderRejection(rejection) {
   $('#result-claim').textContent = `“${rejection.claim}”`;
   $('#result-title').textContent = 'UNRELATED';
   $('#verdict-copy').textContent = rejection.title;
-  $('#result-explanation').textContent = rejection.explanation;
+  $('#result-explanation-summary').textContent = rejection.explanation;
+  $('#explanation-assessment-block').hidden = true;
+  $('#explanation-limitation-block').hidden = true;
   $('#verdict-image').src = '/assets/icons/verdict-insufficient.png';
   $('#verdict-image').alt = 'Unrelated submission';
   $('#claim-type').textContent = 'SUBMISSION NOT CHECKED';
   $('#claim-source').textContent = 'Source of claim: Claim text submitted';
-  $('#claim-checked-time').textContent = `Checked on ${formatDateTimeLabel(null)}`;
+  $('#claim-checked-time').textContent =
+    `Checked on ${formatDateTimeLabel(null, { allowNowFallback: true })}`;
   $('#evidence-strength').hidden = true;
+  $('#evidence-overview').hidden = true;
   $('#evacuation-warning').hidden = true;
   $('#why-card').hidden = false;
   $('#claim-comparison').hidden = true;

@@ -24,6 +24,7 @@ from models.claims import (
     EvidenceItem,
     EvidenceStrength,
     SourceCitation,
+    StructuredExplanation,
 )
 from services.latest_checks_db import init_latest_checks_db, is_valid_public_id, save_claim_check
 from services.llm import GeminiAssessmentError
@@ -44,13 +45,19 @@ def _sample_assessment(sources: list[SourceCitation] | None = None) -> ClaimAsse
             origin="tavily",
             relevance="high",
             stance="supports",
+            classification="RELEVANT",
+            classification_label="Relevant",
         )
     ]
     return ClaimAssessment(
         claim="Test claim",
         verdict="SUPPORTED",
         verdict_summary="Official advisories confirm this claim.",
-        explanation="PAGASA's advisory matches the submitted claim.",
+        explanation=StructuredExplanation(
+            summary="PAGASA's advisory matches the submitted claim.",
+            evidence_assessment="An official PAGASA advisory directly confirms the reported warning.",
+            limitation="Only one official source was retrieved at check time.",
+        ),
         comparison=ClaimComparison(
             claim_points=["Storm signal raised"],
             source_points=["PAGASA issued matching advisory"],
@@ -63,6 +70,8 @@ def _sample_assessment(sources: list[SourceCitation] | None = None) -> ClaimAsse
             independent_source_count=len(source_list),
             summary=f"Moderate · {len(source_list)} {'source' if len(source_list) == 1 else 'sources'}",
         ),
+        sources_retrieved=len(source_list),
+        relevant_sources=len(source_list),
         sources=source_list,
     )
 
@@ -235,11 +244,21 @@ class CheckClaimTests(unittest.IsolatedAsyncioTestCase):
                 "explanation",
                 "comparison",
                 "evidence_strength",
+                "sources_retrieved",
+                "relevant_sources",
+                "verification_timestamp",
                 "sources",
                 "public_id",
                 "created_at",
             },
         )
+        self.assertEqual(
+            set(payload["explanation"]),
+            {"summary", "evidence_assessment", "limitation"},
+        )
+        self.assertEqual(payload["sources_retrieved"], 1)
+        self.assertEqual(payload["relevant_sources"], 1)
+        self.assertIn("+08:00", payload["verification_timestamp"])
         self.assertTrue(is_valid_public_id(payload["public_id"]))
         self.assertIsNotNone(payload["created_at"])
         source = payload["sources"][0]
@@ -579,7 +598,11 @@ class LatestChecksAndSharingApiTests(unittest.TestCase):
             claim=claim,
             verdict=verdict,  # type: ignore[arg-type]
             verdict_summary=summary,
-            explanation=f"Detailed explanation for {claim}",
+            explanation=StructuredExplanation(
+                summary=summary,
+                evidence_assessment=f"Assessment for {claim}.",
+                limitation="Limited to available retrieved records.",
+            ),
             comparison=ClaimComparison(),
             evidence_strength=EvidenceStrength(
                 level="MODERATE",

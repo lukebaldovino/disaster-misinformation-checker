@@ -63,7 +63,8 @@ export function formatCheckDate(isoTimestamp) {
   if (Number.isNaN(date.getTime())) {
     return 'Recent';
   }
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString('en-US', {
+    timeZone: 'Asia/Manila',
     year: 'numeric',
     month: 'long',
     day: 'numeric',

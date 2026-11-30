@@ -8,10 +8,39 @@ from models.claims import (
     EvidenceStrength,
     SourceAssessment,
     SourceCitation,
+    SourceRelevanceClass,
     SourceStance,
     Verdict,
 )
 from services.source_classifier import MergedSource
+
+_CLASSIFICATION_LABELS: dict[SourceRelevanceClass, str] = {
+    "RELEVANT": "Relevant",
+    "CONTEXTUAL": "Contextual",
+    "OUTDATED": "Outdated",
+    "UNRELATED": "Unrelated",
+}
+_CLASSIFICATION_ORDER: dict[SourceRelevanceClass, int] = {
+    "RELEVANT": 0,
+    "CONTEXTUAL": 1,
+    "OUTDATED": 2,
+    "UNRELATED": 3,
+}
+
+
+def effective_classification(assessment: SourceAssessment) -> SourceRelevanceClass:
+    """Resolve an explicit or inferred source relevance classification."""
+    if assessment.classification is not None:
+        return assessment.classification
+    if assessment.stance == "irrelevant":
+        return "UNRELATED"
+    if assessment.stance in {"supports", "contradicts"}:
+        return "RELEVANT"
+    if assessment.relevance == "high":
+        return "RELEVANT"
+    if assessment.relevance == "low":
+        return "UNRELATED"
+    return "CONTEXTUAL"
 
 
 def _assessment_map(
@@ -39,19 +68,18 @@ def build_citations_and_strength(
     verdict: Verdict,
     merged_sources: Sequence[MergedSource],
     source_assessments: Sequence[SourceAssessment],
+    is_time_sensitive: bool = False,
 ) -> tuple[list[SourceCitation], EvidenceStrength]:
-    """Filter relevant citations and compute a quality-based EvidenceStrength."""
+    """Classify citations transparently and compute a quality-based EvidenceStrength."""
     assessments = _assessment_map(source_assessments)
 
-    relevant_pairs: list[tuple[MergedSource, SourceAssessment]] = []
+    classified_pairs: list[tuple[MergedSource, SourceAssessment, SourceRelevanceClass]] = []
     for source in merged_sources:
         assessment = assessments.get(source.id) or SourceAssessment(id=source.id)
-        # Drop completely irrelevant retrieval hits from user-facing citations.
-        if assessment.stance == "irrelevant":
-            continue
-        if assessment.relevance == "low" and assessment.stance == "neutral_or_context":
-            continue
-        relevant_pairs.append((source, assessment))
+        classification = effective_classification(assessment)
+        classified_pairs.append((source, assessment, classification))
+
+    classified_pairs.sort(key=lambda entry: _CLASSIFICATION_ORDER[entry[2]])
 
     citations = [
         SourceCitation(
@@ -67,27 +95,45 @@ def build_citations_and_strength(
             origin=source.origin,
             relevance=assessment.relevance,
             stance=assessment.stance,
+            classification=classification,
+            classification_label=_CLASSIFICATION_LABELS[classification],
             date=source.date,
         )
-        for source, assessment in relevant_pairs
+        for source, assessment, classification in classified_pairs
     ]
 
-    source_count = len(citations)
-    if source_count == 0:
-        return [], EvidenceStrength(
+    relevant_pairs = [
+        (source, assessment)
+        for source, assessment, classification in classified_pairs
+        if classification == "RELEVANT"
+    ]
+    relevant_count = len(relevant_pairs)
+
+    if relevant_count == 0:
+        return citations, EvidenceStrength(
             level="NONE",
             label="None",
             bars=0,
             source_count=0,
             independent_source_count=0,
-            summary="None · 0 sources",
+            summary="None · 0 relevant sources",
         )
+
+    def _is_temporally_valid_for_stance(source: MergedSource, stance: SourceStance) -> bool:
+        if not is_time_sensitive:
+            return True
+        if stance == "supports":
+            return source.freshness_status in {"current", "recent"}
+        if stance == "contradicts":
+            return source.freshness_status in {"current", "recent", "evergreen"}
+        return False
 
     credible_stances: set[SourceStance] = {
         assessment.stance
         for source, assessment in relevant_pairs
         if source.source_type in {"official_agency", "lgu", "news"}
         and assessment.stance in {"supports", "contradicts"}
+        and _is_temporally_valid_for_stance(source, assessment.stance)
     }
     has_conflict = "supports" in credible_stances and "contradicts" in credible_stances
 
@@ -102,7 +148,9 @@ def build_citations_and_strength(
     aligned_pairs = [
         (source, assessment)
         for source, assessment in relevant_pairs
-        if expected_stance is not None and assessment.stance == expected_stance
+        if expected_stance is not None
+        and assessment.stance == expected_stance
+        and _is_temporally_valid_for_stance(source, assessment.stance)
     ]
 
     independent_clusters = {
@@ -115,9 +163,9 @@ def build_citations_and_strength(
             level="WEAK",
             label="Weak",
             bars=1,
-            source_count=source_count,
+            source_count=relevant_count,
             independent_source_count=independent_count,
-            summary=_format_summary("Weak", source_count),
+            summary=_format_summary("Weak", relevant_count),
         )
 
     if has_conflict:
@@ -125,9 +173,9 @@ def build_citations_and_strength(
             level="WEAK",
             label="Weak",
             bars=2,
-            source_count=source_count,
+            source_count=relevant_count,
             independent_source_count=independent_count,
-            summary=_format_summary("Weak", source_count),
+            summary=_format_summary("Weak", relevant_count),
         )
 
     has_official_aligned = any(source.is_official for source, _ in aligned_pairs)
@@ -152,7 +200,7 @@ def build_citations_and_strength(
         level=level,
         label=label,
         bars=bars,
-        source_count=source_count,
+        source_count=relevant_count,
         independent_source_count=independent_count,
-        summary=_format_summary(label, source_count),
+        summary=_format_summary(label, relevant_count),
     )

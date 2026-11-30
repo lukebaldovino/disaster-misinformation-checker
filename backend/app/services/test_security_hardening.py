@@ -106,7 +106,11 @@ class GeminiResponseSecurityTests(unittest.TestCase):
                 {
                     "verdict": "UNRELATED",
                     "verdict_summary": "Bad verdict enum",
-                    "explanation": "Should be rejected",
+                    "explanation": {
+                        "summary": "Should be rejected",
+                        "evidence_assessment": "Should be rejected",
+                        "limitation": "Should be rejected",
+                    },
                     "claim_points": [],
                     "source_points": [],
                     "source_assessments": [],
@@ -116,7 +120,11 @@ class GeminiResponseSecurityTests(unittest.TestCase):
                 {
                     "verdict": "SUPPORTED",
                     "verdict_summary": "   \n  ",
-                    "explanation": "Valid explanation",
+                    "explanation": {
+                        "summary": "Valid explanation",
+                        "evidence_assessment": "Valid assessment",
+                        "limitation": "Valid limitation",
+                    },
                     "claim_points": [],
                     "source_points": [],
                     "source_assessments": [],
@@ -169,13 +177,17 @@ class GeminiResponseSecurityTests(unittest.TestCase):
                 {
                     "verdict": "SUPPORTED",
                     "verdict_summary": "PAGASA confirms the rainfall advisory.",
-                    "explanation": "Official advisory confirms the claim.",
+                    "explanation": {
+                        "summary": "Official advisory confirms the claim.",
+                        "evidence_assessment": "Current PAGASA advisory confirms the rainfall warning.",
+                        "limitation": "Single official source retrieved.",
+                    },
                     "claim_points": ["Rainfall advisory issued"],
                     "source_points": ["PAGASA issued rainfall advisory"],
                     "source_assessments": [
-                        {"id": "S99", "relevance": "high", "stance": "supports"},
-                        {"id": "S1", "relevance": "high", "stance": "supports"},
-                        {"id": "S1", "relevance": "low", "stance": "irrelevant"},
+                        {"id": "S99", "classification": "RELEVANT", "relevance": "high", "stance": "supports"},
+                        {"id": "S1", "classification": "RELEVANT", "relevance": "high", "stance": "supports"},
+                        {"id": "S1", "classification": "UNRELATED", "relevance": "low", "stance": "irrelevant"},
                     ],
                 }
             )

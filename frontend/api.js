@@ -8,6 +8,7 @@ export const API_BASE_URL = (
 ).replace(/\/+$/, '');
 
 const VALID_VERDICTS = ['SUPPORTED', 'CONTRADICTED', 'INSUFFICIENT_EVIDENCE'];
+const VALID_CLASSIFICATIONS = ['RELEVANT', 'CONTEXTUAL', 'UNRELATED', 'OUTDATED'];
 const VALID_THUMBNAIL_CATEGORIES = [
   'Earthquake',
   'Typhoon / Tropical Cyclone',
@@ -69,7 +70,16 @@ function validateAssessment(payload) {
       && typeof item === 'object'
       && typeof item.title === 'string'
       && typeof item.subtitle === 'string'
-      && typeof item.source_type_label === 'string');
+      && typeof item.source_type_label === 'string'
+      && (item.classification === undefined || VALID_CLASSIFICATIONS.includes(item.classification))
+      && (item.classification_label === undefined || typeof item.classification_label === 'string'));
+
+  const validExplanation = payload
+    && payload.explanation
+    && typeof payload.explanation === 'object'
+    && typeof payload.explanation.summary === 'string'
+    && typeof payload.explanation.evidence_assessment === 'string'
+    && typeof payload.explanation.limitation === 'string';
 
   const validComparison = payload
     && payload.comparison
@@ -83,6 +93,10 @@ function validateAssessment(payload) {
     && typeof payload.evidence_strength.bars === 'number'
     && typeof payload.evidence_strength.summary === 'string';
 
+  const validCounts = typeof payload?.sources_retrieved === 'number'
+    && typeof payload?.relevant_sources === 'number';
+  const validTimestamp = typeof payload?.verification_timestamp === 'string';
+
   const validPublicId = payload?.public_id === undefined
     || payload?.public_id === null
     || typeof payload?.public_id === 'string';
@@ -94,9 +108,11 @@ function validateAssessment(payload) {
       || typeof payload.claim !== 'string'
       || !VALID_VERDICTS.includes(payload.verdict)
       || typeof payload.verdict_summary !== 'string'
-      || typeof payload.explanation !== 'string'
+      || !validExplanation
       || !validComparison
       || !validStrength
+      || !validCounts
+      || !validTimestamp
       || !validSources
       || !validPublicId
       || !validCreatedAt) {
