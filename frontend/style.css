@@ -167,13 +167,13 @@ img { max-width: 100%; }
 .button-emergency { position: relative; flex: 0 0 auto; min-height: 48px; border-radius: 13px; padding-inline: 17px; }
 .button-emergency::before { position: absolute; content: ''; left: -18px; top: 50%; height: 36px; border-left: 1px solid var(--line-divider); transform: translateY(-50%); }
 .button-emergency .lifebuoy { display: block; width: 23px; height: 23px; flex: 0 0 23px; object-fit: contain; }
+.icon { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .theme-toggle { flex: 0 0 44px; display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-subtle); color: var(--ink); cursor: pointer; transition: transform .15s ease, background .15s ease, border-color .15s ease, box-shadow .15s ease; }
 .theme-toggle:hover { transform: translateY(-1px); border-color: var(--ink); box-shadow: var(--button-hover-shadow); }
 .theme-icon { width: 20px; height: 20px; }
-.theme-icon-sun { display: none; }
-:root[data-theme="dark"] .theme-icon-sun { display: block; }
-:root[data-theme="dark"] .theme-icon-moon { display: none; }
-.icon { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.theme-toggle .theme-icon-sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .theme-icon-sun { display: block; }
+:root[data-theme="dark"] .theme-toggle .theme-icon-moon { display: none; }
 .icon-lifebuoy { width: 22px; height: 22px; flex: 0 0 22px; }
 .icon-inline { display: inline-block; width: 19px; height: 19px; margin-right: 4px; vertical-align: -4px; }
 .menu-toggle { display: none; }
