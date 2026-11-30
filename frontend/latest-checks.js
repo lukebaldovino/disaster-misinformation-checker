@@ -1,4 +1,5 @@
 import { fetchRecentChecks } from './api.js';
+import { buildCanonicalCheckUrl } from './share-card.js';
 
 export const THUMBNAIL_MAP = {
   Earthquake: {
@@ -91,7 +92,7 @@ function attachNavigationHandler(link, publicId, record, onNavigate) {
 function buildCheckCard(item, onNavigate) {
   const card = document.createElement('a');
   card.className = 'check-item';
-  card.href = `/checks/${encodeURIComponent(item.public_id)}`;
+  card.href = buildCanonicalCheckUrl(item.public_id);
   card.dataset.verdict = item.verdict;
   attachNavigationHandler(card, item.public_id, item, onNavigate);
 
@@ -133,7 +134,7 @@ function buildCheckCard(item, onNavigate) {
 function buildSidebarCheckCard(item, onNavigate) {
   const link = document.createElement('a');
   link.className = 'sidebar-check';
-  link.href = `/checks/${encodeURIComponent(item.public_id)}`;
+  link.href = buildCanonicalCheckUrl(item.public_id);
   attachNavigationHandler(link, item.public_id, item, onNavigate);
 
   const thumbInfo = getThumbnailAsset(item.thumbnail_category);
