@@ -13,6 +13,11 @@ import {
 } from './share-card.js';
 
 const CHECKLIST_STORAGE_KEY = 'tamaraw.gobag.checklist.v1';
+const THEME_STORAGE_KEY = 'tamaraw.theme.v1';
+const THEME_COLORS = {
+  light: '#f8f7f3',
+  dark: '#0b1720',
+};
 
 const CHECKLIST_ITEMS = {
   'drinking-water': { id: 'drinking-water', label: 'Drinking water' },
@@ -799,9 +804,76 @@ $('#reset-checklist').addEventListener('click', () => {
   });
   updateChecklistProgress();
 });
+function getStoredTheme() {
+  try {
+    const value = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return value === 'light' || value === 'dark' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveTheme(theme) {
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage access errors (e.g. private browsing or quota limits).
+  }
+}
+
+function getPreferredTheme() {
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
+}
+
+function resolveTheme() {
+  return getStoredTheme() || getPreferredTheme();
+}
+
+function applyTheme(theme) {
+  const normalized = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = normalized;
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', THEME_COLORS[normalized]);
+  }
+  const toggleButton = $('#theme-toggle');
+  if (toggleButton) {
+    const isDark = normalized === 'dark';
+    const nextLabel = isDark ? 'Switch to light mode' : 'Switch to dark mode';
+    toggleButton.setAttribute('aria-pressed', String(isDark));
+    toggleButton.setAttribute('aria-label', nextLabel);
+    toggleButton.setAttribute('title', nextLabel);
+  }
+}
+
+applyTheme(resolveTheme());
+
+const themeToggleButton = $('#theme-toggle');
+if (themeToggleButton) {
+  themeToggleButton.addEventListener('click', () => {
+    const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    saveTheme(nextTheme);
+    applyTheme(nextTheme);
+  });
+}
+
+const colorSchemeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+if (colorSchemeQuery && typeof colorSchemeQuery.addEventListener === 'function') {
+  colorSchemeQuery.addEventListener('change', () => {
+    if (!getStoredTheme()) {
+      applyTheme(resolveTheme());
+    }
+  });
+}
+
 window.addEventListener('storage', event => {
   if (event.key === CHECKLIST_STORAGE_KEY || event.key === null) {
     syncChecklistFromStorage();
+  }
+  if (event.key === THEME_STORAGE_KEY || event.key === null) {
+    applyTheme(resolveTheme());
   }
 });
 $('#print-checklist').addEventListener('click', () => window.print());

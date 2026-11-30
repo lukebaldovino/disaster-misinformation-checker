@@ -8,10 +8,25 @@
   <meta name="description"
     content="Check disaster-related claims before you share. TAMA RAW? helps you compare posts with trusted sources.">
   <title>TAMA RAW? — Before you share, verify.</title>
-  <link rel="stylesheet" href="/style.css?v=3">
+  <script>
+    (() => {
+      try {
+        const stored = localStorage.getItem('tamaraw.theme.v1');
+        const theme = stored === 'light' || stored === 'dark'
+          ? stored
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#0b1720' : '#f8f7f3');
+      } catch {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css?v=4">
 
   <script defer src="/vendor/html2canvas.min.js"></script>
-  <script type="module" src="/app.js?v=3"></script>
+  <script type="module" src="/app.js?v=4"></script>
 </head>
 
 <body>
@@ -20,9 +35,6 @@
     <div class="header-inner">
       <a class="brand" href="/#check" aria-label="TAMA RAW home"><img src="/assets/brand-mark.png"
           alt="TAMA RAW? — before you share, verify"></a>
-      <button class="menu-toggle" type="button" aria-expanded="false"
-        aria-controls="primary-nav"><span></span><span></span><span></span><span class="sr-only">Toggle
-          navigation</span></button>
       <nav class="primary-nav" id="primary-nav" aria-label="Main navigation">
         <a class="nav-link active" href="#check">Check a Claim</a>
         <a class="nav-link" href="#latest">Latest Checks</a>
@@ -31,6 +43,19 @@
         <a class="button button-outline button-emergency" href="#emergency"><img class="lifebuoy"
             src="/assets/icons/header-lifebuoy.png" alt=""> Emergency Resources</a>
       </nav>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark mode"
+        aria-pressed="false" title="Switch to dark mode">
+        <svg class="icon theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+        </svg>
+        <svg class="icon theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" />
+        </svg>
+      </button>
+      <button class="menu-toggle" type="button" aria-expanded="false"
+        aria-controls="primary-nav"><span></span><span></span><span></span><span class="sr-only">Toggle
+          navigation</span></button>
     </div>
   </header>
 
