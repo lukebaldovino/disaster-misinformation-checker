@@ -212,9 +212,12 @@ img { max-width: 100%; }
 .inline-link { display: inline-flex; align-items: center; gap: 7px; margin-top: 13px; color: var(--ink-deep); font-size: 13px; text-decoration: none; }
 .inline-link svg { display: block; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .inline-link:hover { text-decoration: underline; }
-.map-placeholder { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 370px; overflow: hidden; border: 1px solid #c0d8e5; border-radius: 18px; background: #d9effb; color: var(--ink); text-align: center; }
-.map-placeholder strong { padding: 0; font-size: 16px; font-weight: 900; }
-.map-placeholder small { color: #63879a; font-size: 12px; }
+.hazard-media { margin: 0; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; min-height: 370px; padding: 14px; border: 1px solid #c0d8e5; border-radius: 18px; background: #eef6fb; }
+.hazard-media-frame { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; border-radius: 12px; background: #ffffff; }
+.hazard-media-frame img { display: block; width: 100%; height: auto; max-height: 460px; object-fit: contain; }
+.hazard-media-credit { margin: 0; text-align: center; color: #5b7786; font-size: 12px; line-height: 1.4; }
+.hazard-media-credit a { color: var(--ink-deep); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.hazard-media-credit a:hover { color: var(--ink); }
 .tip-panel { margin-top: 25px; padding: 20px 25px 24px; }
 .tip-panel h3 { margin: 0 0 14px; font-size: 22px; }
 .tip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
@@ -464,8 +467,9 @@ img { max-width: 100%; }
   .hazard-panel h3 { margin-top: 14px; font-size: 23px; }
   .hazard-panel > p { font-size: 14px; }
   .scale-row { grid-template-columns: minmax(95px, 120px) 1fr; border-radius: 12px; font-size: 12px; }
-  .map-placeholder { min-height: 195px; }
-  .map-placeholder strong { font-size: 16px; }
+  .hazard-media { min-height: 0; padding: 10px; }
+  .hazard-media-frame img { max-height: 380px; }
+  .hazard-media-credit { font-size: 11px; }
   .tip-panel { margin-top: 13px; padding: 17px; }
   .tip-panel h3 { font-size: 19px; }
   .tip-grid { grid-template-columns: 1fr; gap: 7px; }

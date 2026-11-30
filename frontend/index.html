@@ -8,10 +8,10 @@
   <meta name="description"
     content="Check disaster-related claims before you share. TAMA RAW? helps you compare posts with trusted sources.">
   <title>TAMA RAW? — Before you share, verify.</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/style.css?v=2">
 
   <script defer src="/vendor/html2canvas.min.js"></script>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=2"></script>
 </head>
 
 <body>
@@ -301,8 +301,13 @@
                 <path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />
               </svg></a>
           </article>
-          <div class="map-placeholder"><strong>IMAGE (<span id="map-label">Typhoon track map or
-                infographic</span>)</strong></div>
+          <figure class="hazard-media">
+            <div class="hazard-media-frame">
+              <img id="hazard-image" src="/assets/infogprahics/Typhoon-signals.jpg"
+                alt="PAGASA Tropical Cyclone Wind Signals infographic" loading="lazy">
+            </div>
+            <figcaption class="hazard-media-credit" id="hazard-credit">Image credit: PAGASA</figcaption>
+          </figure>
         </div>
         <section class="panel tip-panel" id="tip-panel">
           <h3 id="tip-heading"></h3>
