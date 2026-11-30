@@ -27,3 +27,5 @@ output/
 #SQLite database files
 data/document_registry.db
 backend/data/latest_checks.db
+backend/data/latest_checks.db-shm
+backend/data/latest_checks.db-wal
