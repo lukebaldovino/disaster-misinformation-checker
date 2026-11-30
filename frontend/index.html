@@ -8,10 +8,10 @@
   <meta name="description"
     content="Check disaster-related claims before you share. TAMA RAW? helps you compare posts with trusted sources.">
   <title>TAMA RAW? — Before you share, verify.</title>
-  <link rel="stylesheet" href="/style.css?v=2">
+  <link rel="stylesheet" href="/style.css?v=3">
 
   <script defer src="/vendor/html2canvas.min.js"></script>
-  <script type="module" src="/app.js?v=2"></script>
+  <script type="module" src="/app.js?v=3"></script>
 </head>
 
 <body>
@@ -99,9 +99,25 @@
                 <circle cx="12" cy="7.5" r=".8" class="info-dot" />
               </svg>Always follow instructions from your local government unit and NDRRMC when deciding whether to
               evacuate.</p>
+            <section class="evidence-overview" id="evidence-overview" aria-label="Evidence overview" hidden>
+              <span class="overview-label">Evidence Overview</span>
+              <div class="overview-metrics">
+                <span class="overview-pill" id="overview-retrieved">0 sources retrieved</span>
+                <span class="overview-pill" id="overview-relevant">0 relevant sources</span>
+                <span class="overview-pill" id="overview-strength">Evidence strength: None</span>
+              </div>
+            </section>
             <section class="why-card" id="why-card">
               <h2>Why this verdict?</h2>
-              <p id="result-explanation"></p>
+              <p class="explanation-summary" id="result-explanation-summary"></p>
+              <div class="explanation-subsection" id="explanation-assessment-block">
+                <h3>Evidence assessment</h3>
+                <p id="result-explanation-assessment"></p>
+              </div>
+              <div class="explanation-subsection" id="explanation-limitation-block">
+                <h3>Verification limitation</h3>
+                <p id="result-explanation-limitation"></p>
+              </div>
               <div class="claim-comparison" id="claim-comparison" hidden>
                 <div>
                   <h3>What the claim says</h3>

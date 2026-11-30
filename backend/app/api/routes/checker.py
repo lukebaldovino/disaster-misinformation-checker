@@ -41,7 +41,7 @@ from services.rate_limit import (
     rate_limit_config_from_env,
 )
 from services.tavily_search import search_live_web
-from services.temporal import ClaimTemporalProfile, analyze_claim_temporality
+from services.temporal import ClaimTemporalProfile, analyze_claim_temporality, format_manila_iso
 from services.thumbnail_classifier import classify_thumbnail_category
 
 router = APIRouter()
@@ -359,6 +359,9 @@ async def _execute_claim_check(
             emit_stage("analyzing_evidence", "completed", "Evidence analysis complete.")
             emit_stage("preparing_verdict", "in_progress", "Preparing verdict and evidence...")
             emit_stage("preparing_verdict", "completed", "Verdict and evidence ready.")
+
+        if not assessment.verification_timestamp:
+            assessment.verification_timestamp = format_manila_iso()
 
         await asyncio.to_thread(_persist_public_check, assessment)
 

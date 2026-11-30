@@ -29,16 +29,29 @@ export function buildCanonicalCheckUrl(publicId) {
   return `${baseUrl}/checks/${encodeURIComponent(publicId)}`;
 }
 
-export function formatDateTimeLabel(isoTimestamp) {
-  const parsed = isoTimestamp ? new Date(isoTimestamp) : new Date();
-  const date = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-  return date.toLocaleString(undefined, {
+export function formatDateTimeLabel(isoTimestamp, { allowNowFallback = false } = {}) {
+  let date = null;
+  if (isoTimestamp) {
+    const parsed = new Date(isoTimestamp);
+    if (!Number.isNaN(parsed.getTime())) {
+      date = parsed;
+    }
+  }
+  if (!date) {
+    if (!allowNowFallback) {
+      return 'Timestamp unavailable';
+    }
+    date = new Date();
+  }
+  const formatted = date.toLocaleString('en-US', {
+    timeZone: 'Asia/Manila',
     year: 'numeric',
     month: 'long',
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
   });
+  return `${formatted} PHT`;
 }
 
 export function formatClipboardSummary(record, canonicalUrl) {

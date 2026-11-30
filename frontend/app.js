@@ -301,8 +301,8 @@ async function runClaimCheck(claim) {
       public_id: outcome.public_id || null,
       claim: outcome.claim,
       verdict: outcome.verdict,
-      summary: outcome.verdict_summary || outcome.explanation,
-      created_at: outcome.created_at || new Date().toISOString(),
+      summary: outcome.verdict_summary || outcome.explanation?.summary || '',
+      created_at: outcome.verification_timestamp || outcome.created_at || null,
     };
     document.body.classList.remove('is-shared-result-page');
     renderAssessment(outcome);

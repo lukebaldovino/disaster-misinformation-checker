@@ -72,12 +72,17 @@ class LiveEvidencePromptTests(unittest.TestCase):
                     {
                         "verdict": "SUPPORTED",
                         "verdict_summary": "News reports align with the claim.",
-                        "explanation": "The retrieved report confirms the weather update.",
+                        "explanation": {
+                            "summary": "The retrieved report confirms the weather update.",
+                            "evidence_assessment": "A current news report from Rappler directly supports the claim.",
+                            "limitation": "No direct official agency bulletin was retrieved alongside the news report.",
+                        },
                         "claim_points": ["Weather update issued"],
                         "source_points": ["Rappler reported the advisory"],
                         "source_assessments": [
                             {
                                 "id": "S1",
+                                "classification": "RELEVANT",
                                 "relevance": "high",
                                 "stance": "supports",
                                 "corroboration_group": "weather-update-1",
@@ -121,12 +126,17 @@ class LiveEvidencePromptTests(unittest.TestCase):
                     {
                         "verdict": "SUPPORTED",
                         "verdict_summary": "Should be overridden.",
-                        "explanation": "Sources were off-topic.",
+                        "explanation": {
+                            "summary": "Sources were off-topic.",
+                            "evidence_assessment": "The retrieved page discusses an unrelated topic.",
+                            "limitation": "No relevant disaster evidence was retrieved.",
+                        },
                         "claim_points": ["Claim point"],
                         "source_points": ["Irrelevant point"],
                         "source_assessments": [
                             {
                                 "id": "S1",
+                                "classification": "UNRELATED",
                                 "relevance": "low",
                                 "stance": "irrelevant",
                             }
@@ -139,7 +149,10 @@ class LiveEvidencePromptTests(unittest.TestCase):
         assessment = assess_claim("Typhoon claim", [], live_evidence=[live])
 
         self.assertEqual(assessment.verdict, "INSUFFICIENT_EVIDENCE")
-        self.assertEqual(assessment.sources, [])
+        self.assertEqual(assessment.sources_retrieved, 1)
+        self.assertEqual(assessment.relevant_sources, 0)
+        self.assertEqual(len(assessment.sources), 1)
+        self.assertEqual(assessment.sources[0].classification, "UNRELATED")
         self.assertEqual(assessment.comparison.source_points, [])
         self.assertEqual(assessment.evidence_strength.level, "NONE")
 
@@ -165,12 +178,16 @@ class LiveEvidencePromptTests(unittest.TestCase):
                 {
                     "verdict": "SUPPORTED",
                     "verdict_summary": "Sources confirm suspension.",
-                    "explanation": "Batangas City announced suspension.",
+                    "explanation": {
+                        "summary": "Batangas City announced suspension.",
+                        "evidence_assessment": "Old and undated notices mention Batangas suspension.",
+                        "limitation": "Dates do not confirm today's status.",
+                    },
                     "claim_points": ["Classes suspended in Batangas City today"],
                     "source_points": ["Suspension notice found"],
                     "source_assessments": [
-                        {"id": "S1", "relevance": "high", "stance": "supports"},
-                        {"id": "S2", "relevance": "high", "stance": "supports"},
+                        {"id": "S1", "classification": "RELEVANT", "relevance": "high", "stance": "supports"},
+                        {"id": "S2", "classification": "RELEVANT", "relevance": "high", "stance": "supports"},
                     ],
                 }
             )
@@ -185,8 +202,10 @@ class LiveEvidencePromptTests(unittest.TestCase):
 
         self.assertEqual(assessment.verdict, "INSUFFICIENT_EVIDENCE")
         self.assertIn("outdated or lacked verified current dates", assessment.verdict_summary)
-        self.assertEqual(assessment.evidence_strength.level, "WEAK")
+        self.assertEqual(assessment.relevant_sources, 0)
+        self.assertEqual(assessment.evidence_strength.level, "NONE")
         self.assertTrue(all(src.stance == "neutral_or_context" for src in assessment.sources))
+        self.assertEqual({src.classification for src in assessment.sources}, {"OUTDATED", "CONTEXTUAL"})
         config = client_class.return_value.models.generate_content.call_args.kwargs["config"]
         self.assertEqual(config.temperature, 0.0)
         self.assertEqual(config.seed, 42)
@@ -214,11 +233,15 @@ class LiveEvidencePromptTests(unittest.TestCase):
                 {
                     "verdict": "SUPPORTED",
                     "verdict_summary": "PAGASA confirms the rainfall advisory.",
-                    "explanation": "Official advisory confirms heavy rain.",
+                    "explanation": {
+                        "summary": "Official advisory confirms heavy rain.",
+                        "evidence_assessment": "A current PAGASA bulletin directly confirms the rainfall advisory.",
+                        "limitation": "Only one official source was retrieved.",
+                    },
                     "claim_points": ["Heavy rain advisory issued"],
                     "source_points": ["PAGASA issued rainfall advisory"],
                     "source_assessments": [
-                        {"id": "S1", "relevance": "high", "stance": "supports"}
+                        {"id": "S1", "classification": "RELEVANT", "relevance": "high", "stance": "supports"}
                     ],
                 }
             )

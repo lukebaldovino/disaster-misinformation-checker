@@ -141,6 +141,41 @@ class EvidenceStrengthTests(unittest.TestCase):
         self.assertEqual(strength.level, "WEAK")
         self.assertEqual(strength.bars, 1)
 
+    def test_contextual_and_outdated_only_sources_return_none_strength(self) -> None:
+        merged = prepare_merged_sources(
+            [
+                EvidenceItem(
+                    text="General volcano preparedness tips.",
+                    url="https://www.phivolcs.dost.gov.ph/guide",
+                    title="Volcano Guide",
+                    source_type="indexed",
+                ),
+                EvidenceItem(
+                    text="Old earthquake report from August.",
+                    url="https://www.phivolcs.dost.gov.ph/old",
+                    title="Old Earthquake",
+                    date="2026-08-01",
+                    source_type="live_web",
+                ),
+            ]
+        )
+        assessments = [
+            SourceAssessment(id="S1", classification="CONTEXTUAL", relevance="medium", stance="neutral_or_context"),
+            SourceAssessment(id="S2", classification="OUTDATED", relevance="medium", stance="neutral_or_context"),
+        ]
+
+        citations, strength = build_citations_and_strength(
+            verdict="INSUFFICIENT_EVIDENCE",
+            merged_sources=merged,
+            source_assessments=assessments,
+        )
+
+        self.assertEqual(len(citations), 2)
+        self.assertEqual(strength.level, "NONE")
+        self.assertEqual(strength.bars, 0)
+        self.assertEqual(strength.source_count, 0)
+        self.assertEqual(strength.independent_source_count, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

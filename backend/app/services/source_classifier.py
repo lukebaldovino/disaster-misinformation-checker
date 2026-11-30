@@ -439,8 +439,15 @@ def prepare_merged_sources(
         elif item.document_id:
             key = f"doc:{item.document_id}"
         else:
-            fallback_id = _clean_text(item.source) or _clean_text(item.title) or str(index)
-            key = f"raw:{origin}:{fallback_id.casefold()}"
+            clean_title = _clean_text(item.title, max_chars=_MAX_TITLE_CHARS)
+            clean_source = _clean_text(item.source, max_chars=_MAX_NAME_CHARS)
+            clean_date = _clean_text(item.date, max_chars=_MAX_META_FIELD_CHARS)
+            if clean_title:
+                fallback_parts = [clean_source or "", clean_title, clean_date or ""]
+                key = f"title:{origin}:{'|'.join(part.casefold() for part in fallback_parts)}"
+            else:
+                fallback_id = clean_source or str(index)
+                key = f"raw:{origin}:{fallback_id.casefold()}"
 
         agency = _clean_text(item.agency) or (
             _clean_text(item.source)
