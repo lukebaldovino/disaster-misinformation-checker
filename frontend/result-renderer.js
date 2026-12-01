@@ -30,7 +30,8 @@ const BADGE_CLASSES = {
 };
 
 const CLASSIFICATION_BADGES = {
-  RELEVANT: { label: 'Relevant', className: 'relevance-badge-relevant' },
+  RELEVANT: { label: 'Claim-Specific', className: 'relevance-badge-relevant' },
+  SCIENTIFIC_CONTEXT: { label: 'Scientific Context', className: 'relevance-badge-scientific' },
   CONTEXTUAL: { label: 'Contextual', className: 'relevance-badge-contextual' },
   OUTDATED: { label: 'Outdated', className: 'relevance-badge-outdated' },
   UNRELATED: { label: 'Unrelated', className: 'relevance-badge-unrelated' },
@@ -106,19 +107,30 @@ function renderEvidenceStrength(strength) {
   box.hidden = false;
 }
 
-function renderEvidenceOverview({ sourcesRetrieved, relevantSources, strength }) {
+function renderEvidenceOverview({
+  sourcesRetrieved,
+  relevantSources,
+  scientificContextSources = 0,
+  strength,
+}) {
   const overview = $('#evidence-overview');
   const retrievedEl = $('#overview-retrieved');
   const relevantEl = $('#overview-relevant');
+  const scientificEl = $('#overview-scientific');
   const strengthEl = $('#overview-strength');
 
   const retrieved = Number(sourcesRetrieved ?? 0);
   const relevant = Number(relevantSources ?? 0);
+  const scientific = Number(scientificContextSources ?? 0);
 
   retrievedEl.textContent = `${retrieved} ${retrieved === 1 ? 'source' : 'sources'} retrieved`;
-  relevantEl.textContent = `${relevant} ${relevant === 1 ? 'relevant source' : 'relevant sources'}`;
+  relevantEl.textContent = `${relevant} claim-specific ${relevant === 1 ? 'source' : 'sources'}`;
   relevantEl.classList.toggle('is-positive', relevant > 0);
-  relevantEl.classList.toggle('is-none', relevant === 0);
+  relevantEl.classList.toggle('is-none', relevant === 0 && scientific === 0);
+  if (scientificEl) {
+    scientificEl.hidden = scientific <= 0;
+    scientificEl.textContent = `${scientific} scientific context ${scientific === 1 ? 'source' : 'sources'}`;
+  }
   strengthEl.textContent = `Evidence strength: ${strength?.label || 'None'}`;
 
   overview.hidden = false;
@@ -183,7 +195,7 @@ function buildSourceCard(item) {
   return card;
 }
 
-function renderSources(sources, { relevantSources = 0 } = {}) {
+function renderSources(sources, { relevantSources = 0, scientificContextSources = 0 } = {}) {
   const section = $('#supporting-sources');
   const list = $('#evidence-list');
   list.replaceChildren();
@@ -202,8 +214,9 @@ function renderSources(sources, { relevantSources = 0 } = {}) {
     if (relevantSources === 0) {
       const notice = document.createElement('p');
       notice.className = 'empty-evidence';
-      notice.textContent =
-        'None of the retrieved sources directly confirm or refute this claim. The items below are background context or outdated records only.';
+      notice.textContent = scientificContextSources > 0
+        ? 'No claim-specific confirmation or official warning was found for this event, but the scientific context sources below help evaluate its underlying premise.'
+        : 'None of the retrieved sources directly confirm or refute this claim. The items below are background context or outdated records only.';
       list.append(notice);
     }
     primarySources.forEach(item => {
@@ -302,12 +315,16 @@ export function renderAssessment(assessment) {
   renderEvidenceOverview({
     sourcesRetrieved: assessment.sources_retrieved,
     relevantSources: assessment.relevant_sources,
+    scientificContextSources: assessment.scientific_context_sources,
     strength: assessment.evidence_strength,
   });
   $('#evacuation-warning').hidden = false;
   $('#why-card').hidden = false;
   renderComparison(assessment.comparison);
-  renderSources(assessment.sources, { relevantSources: assessment.relevant_sources });
+  renderSources(assessment.sources, {
+    relevantSources: assessment.relevant_sources,
+    scientificContextSources: assessment.scientific_context_sources,
+  });
   resetSharePanelState({ publicId: assessment.public_id });
   $('#result-view').hidden = false;
 }

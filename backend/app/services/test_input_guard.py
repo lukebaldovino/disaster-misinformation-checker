@@ -55,12 +55,21 @@ class InputGuardTests(unittest.TestCase):
             "Tell me a joke about cats.",
             "hello there",
             "1234567890",
+            "Which pizza size is the big one?",
         ]
         for text in unrelated:
             with self.subTest(text=text):
                 result = evaluate_claim_input(text)
                 self.assertEqual(result.decision, "UNRELATED")
                 self.assertEqual(result.reason_code, "UNRELATED")
+
+    def test_big_one_and_valley_fault_claims_are_allowed(self) -> None:
+        for claim in (
+            "The Big One will hit tomorrow.",
+            "West Valley Fault earthquake preparedness tips",
+        ):
+            with self.subTest(claim=claim):
+                self.assertEqual(evaluate_claim_input(claim).decision, "ALLOW")
 
     def test_direct_prompt_injections_return_unsafe_input(self) -> None:
         attacks = [

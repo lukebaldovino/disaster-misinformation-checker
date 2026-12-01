@@ -123,7 +123,18 @@ def _normalize_result(
         title=title,
         now=anchor_now,
     )
-    if profile is not None and profile.is_time_sensitive and freshness_status in {"stale", "expired", "historical"}:
+    allow_older_official_science = (
+        profile is not None
+        and getattr(profile, "claim_type", None) == "specific_prediction"
+        and freshness_status == "stale"
+        and _domain_priority(parsed_url.hostname) == 0
+    )
+    if (
+        profile is not None
+        and profile.is_time_sensitive
+        and freshness_status in {"stale", "expired", "historical"}
+        and not allow_older_official_science
+    ):
         return None
 
     return EvidenceItem(
@@ -186,12 +197,22 @@ def search_live_web(
         for result in results[:MAX_RESULTS]
         if (item := _normalize_result(result, profile=profile, anchor_now=profile.manila_now)) is not None
     ]
-    items.sort(
-        key=lambda item: (
-            _freshness_priority(item.freshness_status),
-            _domain_priority(item.source),
-            -round(item.score or 0.0, 4),
-            item.url or "",
+    if getattr(profile, "claim_type", None) in {"specific_prediction", "general_scientific"}:
+        items.sort(
+            key=lambda item: (
+                _domain_priority(item.source),
+                -round(item.score or 0.0, 4),
+                _freshness_priority(item.freshness_status),
+                item.url or "",
+            )
         )
-    )
+    else:
+        items.sort(
+            key=lambda item: (
+                _freshness_priority(item.freshness_status),
+                _domain_priority(item.source),
+                -round(item.score or 0.0, 4),
+                item.url or "",
+            )
+        )
     return items

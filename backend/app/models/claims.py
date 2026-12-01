@@ -48,7 +48,21 @@ SourceCategory = Literal["official_agency", "lgu", "news", "social_media", "othe
 RetrievalOrigin = Literal["pinecone", "tavily", "both"]
 RelevanceLevel = Literal["high", "medium", "low"]
 SourceStance = Literal["supports", "contradicts", "neutral_or_context", "irrelevant"]
-SourceRelevanceClass = Literal["RELEVANT", "CONTEXTUAL", "UNRELATED", "OUTDATED"]
+SourceRelevanceClass = Literal[
+    "RELEVANT",
+    "SCIENTIFIC_CONTEXT",
+    "CONTEXTUAL",
+    "UNRELATED",
+    "OUTDATED",
+]
+ClaimType = Literal[
+    "past_event",
+    "current_event",
+    "future_forecast",
+    "specific_prediction",
+    "official_warning",
+    "general_scientific",
+]
 StrengthLevel = Literal["STRONG", "MODERATE", "WEAK", "NONE"]
 
 
@@ -204,8 +218,10 @@ class ClaimAssessment(BaseModel):
     explanation: StructuredExplanation
     comparison: ClaimComparison
     evidence_strength: EvidenceStrength
+    claim_type: ClaimType | None = None
     sources_retrieved: int = Field(default=0, ge=0)
     relevant_sources: int = Field(default=0, ge=0)
+    scientific_context_sources: int = Field(default=0, ge=0)
     verification_timestamp: str = Field(default_factory=_default_manila_timestamp)
     sources: list[SourceCitation]
     public_id: str | None = None

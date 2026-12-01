@@ -607,6 +607,287 @@ class VerificationQualityTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 503)
         self.assertTrue(ctx.exception.retryable)
 
+    @patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"})
+    @patch("services.llm.genai.Client")
+    def test_13_prediction_claim_preserves_insufficient_evidence_and_uses_scientific_context(
+        self, client_cls
+    ) -> None:
+        # Even if Gemini mislabels an evergreen scientific guide as CONTRADICTED, backend guardrail
+        # keeps it as SCIENTIFIC_CONTEXT and preserves INSUFFICIENT_EVIDENCE for "The Big One will hit tomorrow."
+        client_cls.return_value.models.generate_content.return_value = _gemini_json(
+            verdict="CONTRADICTED",
+            verdict_summary="Earthquakes cannot be predicted.",
+            explanation={
+                "summary": "No earthquake will hit tomorrow.",
+                "evidence_assessment": "PHIVOLCS says earthquakes cannot be predicted.",
+                "limitation": "None.",
+            },
+            source_points=["PHIVOLCS states earthquakes cannot be predicted"],
+            source_assessments=[
+                {
+                    "id": "S1",
+                    "classification": "RELEVANT",
+                    "relevance": "high",
+                    "stance": "contradicts",
+                }
+            ],
+        )
+
+        live = [
+            EvidenceItem(
+                text="PHIVOLCS clarifies that earthquakes, including along the West Valley Fault, cannot be predicted by date or time.",
+                title="PHIVOLCS Earthquake Prediction Guidance",
+                date="2024-03-15",
+                url="https://www.phivolcs.dost.gov.ph/faq-earthquake-prediction",
+                temporal_scope="evergreen_guide",
+                source_type="live_web",
+            )
+        ]
+
+        result = assess_claim(
+            "The Big One will hit tomorrow.",
+            [],
+            live_evidence=live,
+            now=self.FIXED_NOW,
+        )
+
+        self.assertEqual(result.claim_type, "specific_prediction")
+        self.assertEqual(result.verdict, "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(result.relevant_sources, 0)
+        self.assertEqual(result.scientific_context_sources, 1)
+        self.assertEqual(result.evidence_strength.level, "WEAK")
+        self.assertEqual(result.evidence_strength.bars, 1)
+        self.assertEqual(result.sources[0].classification, "SCIENTIFIC_CONTEXT")
+        self.assertEqual(result.sources[0].classification_label, "Scientific Context")
+        self.assertIn("does not prove", result.explanation.limitation.lower())
+
+    @patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"})
+    @patch("services.llm.genai.Client")
+    def test_14_agency_attributed_prediction_claim_distinguishes_scientific_context_vs_refutation(
+        self, client_cls
+    ) -> None:
+        client_cls.return_value.models.generate_content.return_value = _gemini_json(
+            verdict="CONTRADICTED",
+            verdict_summary="PHIVOLCS explicitly states it does not issue earthquake predictions.",
+            explanation={
+                "summary": "Official PHIVOLCS guidance contradicts the claim that PHIVOLCS predicted an earthquake for next week.",
+                "evidence_assessment": "An official PHIVOLCS statement confirms the agency never issues date-specific earthquake predictions.",
+                "limitation": "While PHIVOLCS did not predict an earthquake, seismic hazards can still occur without warning.",
+            },
+            claim_points=["PHIVOLCS predicted a major earthquake next week"],
+            source_points=["PHIVOLCS states it cannot and does not predict earthquakes"],
+            source_assessments=[
+                {
+                    "id": "S1",
+                    "classification": "RELEVANT",
+                    "relevance": "high",
+                    "stance": "contradicts",
+                    "corroboration_group": "phivolcs-no-prediction",
+                }
+            ],
+        )
+
+        live = [
+            EvidenceItem(
+                text="PHIVOLCS Advisory: PHIVOLCS has not issued any prediction of a major earthquake next week and reiterates earthquakes cannot be predicted.",
+                title="PHIVOLCS Official Advisory",
+                date="2026-11-30",
+                url="https://www.phivolcs.dost.gov.ph/advisory-no-prediction",
+                source_type="live_web",
+            )
+        ]
+
+        result = assess_claim(
+            "PHIVOLCS has predicted that a major earthquake will happen next week.",
+            [],
+            live_evidence=live,
+            now=self.FIXED_NOW,
+        )
+
+        self.assertEqual(result.claim_type, "specific_prediction")
+        self.assertEqual(result.verdict, "CONTRADICTED")
+        self.assertEqual(result.relevant_sources, 1)
+        self.assertEqual(result.evidence_strength.level, "MODERATE")
+
+    @patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"})
+    @patch("services.llm.genai.Client")
+    def test_15_general_scientific_statement_contradicted_by_authoritative_guidance(
+        self, client_cls
+    ) -> None:
+        client_cls.return_value.models.generate_content.return_value = _gemini_json(
+            verdict="CONTRADICTED",
+            verdict_summary="Authoritative scientific guidance confirms earthquakes cannot be accurately predicted days in advance.",
+            explanation={
+                "summary": "Scientific evidence contradicts the claim that earthquakes can be accurately predicted days ahead.",
+                "evidence_assessment": "PHIVOLCS and DOST scientific documentation explicitly state no reliable method exists to predict earthquake dates.",
+                "limitation": "Short-term earthquake early warning only detects seismic waves seconds after rupture begins.",
+            },
+            claim_points=["Earthquakes can be predicted accurately days before they happen"],
+            source_points=["PHIVOLCS states earthquakes cannot be reliably predicted in advance"],
+            source_assessments=[
+                {
+                    "id": "S1",
+                    "classification": "RELEVANT",
+                    "relevance": "high",
+                    "stance": "contradicts",
+                    "corroboration_group": "phivolcs-eq-science",
+                }
+            ],
+        )
+
+        matches = [
+            {
+                "score": 0.89,
+                "metadata": {
+                    "text": "PHIVOLCS Guide: No scientific method currently exists to accurately predict earthquakes days in advance.",
+                    "source": "PHIVOLCS",
+                    "agency": "PHIVOLCS",
+                    "title": "PHIVOLCS Earthquake Preparedness & Science Guide",
+                    "temporal_scope": "evergreen_guide",
+                    "url": "https://www.phivolcs.dost.gov.ph/eq-science",
+                },
+            }
+        ]
+
+        result = assess_claim(
+            "Earthquakes can be predicted accurately several days before they happen.",
+            matches,
+            now=self.FIXED_NOW,
+        )
+
+        self.assertEqual(result.claim_type, "general_scientific")
+        self.assertEqual(result.verdict, "CONTRADICTED")
+        self.assertEqual(result.relevant_sources, 1)
+        self.assertEqual(result.evidence_strength.level, "MODERATE")
+
+    @patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"})
+    @patch("services.llm.genai.Client")
+    def test_16_unanchored_warning_allows_recent_and_undated_official_sources(
+        self, client_cls
+    ) -> None:
+        client_cls.return_value.models.generate_content.return_value = _gemini_json(
+            verdict="SUPPORTED",
+            verdict_summary="PAGASA issued a flood advisory covering Batangas.",
+            explanation={
+                "summary": "Official PAGASA flood advisory confirms active flood warnings in Batangas.",
+                "evidence_assessment": "PAGASA's recent flood advisory places Batangas under flood watch.",
+                "limitation": "Monitor official PAGASA bulletins for subsequent updates.",
+            },
+            claim_points=["Flood warning in Batangas"],
+            source_points=["PAGASA flood advisory lists Batangas"],
+            source_assessments=[
+                {
+                    "id": "S1",
+                    "classification": "RELEVANT",
+                    "relevance": "high",
+                    "stance": "supports",
+                    "corroboration_group": "pagasa-flood-batangas",
+                }
+            ],
+        )
+
+        # Case A: 3-day-old recent bulletin should still verify an unanchored claim.
+        recent_live = [
+            EvidenceItem(
+                text="PAGASA General Flood Advisory: Minor to moderate flooding expected in Batangas.",
+                title="PAGASA Flood Advisory - Batangas",
+                date="2026-11-27",
+                url="https://www.pagasa.dost.gov.ph/flood-advisory-batangas",
+                source_type="live_web",
+            )
+        ]
+        recent_result = assess_claim(
+            "Flood warning in Batangas",
+            [],
+            live_evidence=recent_live,
+            now=self.FIXED_NOW,
+        )
+        self.assertEqual(recent_result.verdict, "SUPPORTED")
+        self.assertEqual(recent_result.relevant_sources, 1)
+
+        # Case B: Undated live official agency bulletin should also verify an unanchored claim.
+        undated_live = [
+            EvidenceItem(
+                text="PAGASA Flood Advisory: Heavy rain and flooding warning active for Batangas.",
+                title="PAGASA Flood Advisory",
+                date=None,
+                url="https://www.pagasa.dost.gov.ph/flood-advisory",
+                source_type="live_web",
+            )
+        ]
+        undated_result = assess_claim(
+            "Flood warning in Batangas",
+            [],
+            live_evidence=undated_live,
+            now=self.FIXED_NOW,
+        )
+        self.assertEqual(undated_result.verdict, "SUPPORTED")
+        self.assertEqual(undated_result.relevant_sources, 1)
+
+        # Case C: Undated social-media post must still NOT verify even an unanchored claim.
+        undated_social = [
+            EvidenceItem(
+                text="May flood warning daw sa Batangas sabi ng post.",
+                title="Facebook User Post",
+                date=None,
+                url="https://www.facebook.com/random/posts/999",
+                source_type="live_web",
+            )
+        ]
+        social_result = assess_claim(
+            "Flood warning in Batangas",
+            [],
+            live_evidence=undated_social,
+            now=self.FIXED_NOW,
+        )
+        self.assertEqual(social_result.verdict, "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(social_result.relevant_sources, 0)
+
+    @patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"})
+    @patch("services.llm.genai.Client")
+    def test_17_official_undated_source_can_contradict_day_pinned_claim(
+        self, client_cls
+    ) -> None:
+        client_cls.return_value.models.generate_content.return_value = _gemini_json(
+            verdict="CONTRADICTED",
+            verdict_summary="PHIVOLCS advisory states no tsunami warning has been issued.",
+            explanation={
+                "summary": "Official PHIVOLCS guidance contradicts the claimed tsunami warning.",
+                "evidence_assessment": "The PHIVOLCS bulletin states no tsunami threat or warning is in effect.",
+                "limitation": "Only official PHIVOLCS tsunami bulletins were evaluated.",
+            },
+            claim_points=["PHIVOLCS issued an earthquake tsunami warning today"],
+            source_points=["PHIVOLCS states no tsunami warning is in effect"],
+            source_assessments=[
+                {
+                    "id": "S1",
+                    "classification": "RELEVANT",
+                    "relevance": "high",
+                    "stance": "contradicts",
+                    "corroboration_group": "phivolcs-tsunami",
+                }
+            ],
+        )
+
+        live = [
+            EvidenceItem(
+                text="PHIVOLCS Tsunami Information: No tsunami threat to the Philippines; no tsunami warning issued.",
+                title="PHIVOLCS Tsunami Information",
+                date=None,
+                url="https://www.phivolcs.dost.gov.ph/tsunami-info",
+                source_type="live_web",
+            )
+        ]
+
+        result = assess_claim(
+            "PHIVOLCS issued a tsunami warning today.",
+            [],
+            live_evidence=live,
+            now=self.FIXED_NOW,
+        )
+        self.assertEqual(result.verdict, "CONTRADICTED")
+        self.assertEqual(result.relevant_sources, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

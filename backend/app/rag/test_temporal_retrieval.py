@@ -17,8 +17,10 @@ class _FakeRetriever:
     def __init__(self, matches: list[dict]) -> None:
         self.matches = matches
         self.last_filter = None
+        self.last_query_text = None
 
     def query_text(self, text: str, *, top_k: int = 5, model_name: str = "", filter=None):
+        self.last_query_text = text
         self.last_filter = filter
         return {"matches": self.matches}
 
@@ -130,6 +132,45 @@ class TemporalRetrievalTests(unittest.TestCase):
 
         self.assertEqual([item["id"] for item in results], ["old-tcb"])
         self.assertNotIn("temporal_scope", retriever.last_filter)
+
+    def test_prediction_claim_uses_enriched_query_and_prioritizes_evergreen_science_by_score(self) -> None:
+        now = datetime(2026, 11, 30, 10, 0, tzinfo=MANILA_TZ)
+        matches = [
+            {
+                "id": "unrelated-current-volcano",
+                "score": 0.28,
+                "metadata": {
+                    "text": "Mayon Volcano daily bulletin.",
+                    "published_date": "2026-11-30",
+                    "temporal_scope": "volcano_bulletin",
+                    "is_current": True,
+                },
+            },
+            {
+                "id": "evergreen-eq-guide",
+                "score": 0.84,
+                "metadata": {
+                    "text": "PHIVOLCS guidance on West Valley Fault and earthquake predictability.",
+                    "temporal_scope": "evergreen_guide",
+                    "document_type": "guide",
+                    "is_current": True,
+                },
+            },
+        ]
+        retriever = _FakeRetriever(matches)
+        profile = analyze_claim_temporality("The Big One will hit tomorrow.", now=now)
+
+        results = search_similar_chunks(
+            "The Big One will hit tomorrow.",
+            retriever=retriever,
+            temporal_profile=profile,
+            top_k=2,
+            now=now,
+        )
+
+        self.assertIn("PHIVOLCS", retriever.last_query_text)
+        self.assertIn("West Valley Fault", retriever.last_query_text)
+        self.assertEqual([item["id"] for item in results], ["evergreen-eq-guide", "unrelated-current-volcano"])
 
     def test_volcano_stream_retires_prior_bulletin_versions(self) -> None:
         class _TwoDayVolcanoAdapter:

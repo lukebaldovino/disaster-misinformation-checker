@@ -131,6 +131,38 @@ class TavilySearchTests(unittest.TestCase):
         self.assertEqual(evidence[1].url, "https://batangascity.gov.ph/advisory")
         self.assertEqual(evidence[1].freshness_status, "undated")
 
+    @patch.dict(os.environ, {"TAVILY_API_KEY": "test-key"})
+    @patch("services.tavily_search.TavilyClient")
+    def test_specific_prediction_retains_older_official_scientific_guidance(
+        self, client_class
+    ) -> None:
+        fixed_now = datetime(2026, 11, 30, 10, 0, tzinfo=MANILA_TZ)
+        client_class.return_value.search.return_value = {
+            "results": [
+                {
+                    "title": "PHIVOLCS FAQ on Earthquake Prediction",
+                    "url": "https://www.phivolcs.dost.gov.ph/faq-earthquake-prediction",
+                    "content": "Currently, there is no reliable method to predict when an earthquake will occur.",
+                    "published_date": "2024-03-15",
+                    "score": 0.92,
+                },
+                {
+                    "title": "Old tabloid rumor blog",
+                    "url": "https://randomblog.example.com/quake-2023",
+                    "content": "Unverified prediction from 2023.",
+                    "published_date": "2023-05-01",
+                    "score": 0.85,
+                },
+            ]
+        }
+
+        evidence = search_live_web("The Big One will hit tomorrow.", now=fixed_now)
+
+        search_call = client_class.return_value.search.call_args
+        self.assertNotIn("time_range", search_call.kwargs)
+        self.assertEqual(len(evidence), 1)
+        self.assertEqual(evidence[0].url, "https://www.phivolcs.dost.gov.ph/faq-earthquake-prediction")
+
 
 if __name__ == "__main__":
     unittest.main()
