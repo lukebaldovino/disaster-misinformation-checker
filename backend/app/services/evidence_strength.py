@@ -15,16 +15,18 @@ from models.claims import (
 from services.source_classifier import MergedSource
 
 _CLASSIFICATION_LABELS: dict[SourceRelevanceClass, str] = {
-    "RELEVANT": "Relevant",
+    "RELEVANT": "Claim-Specific",
+    "SCIENTIFIC_CONTEXT": "Scientific Context",
     "CONTEXTUAL": "Contextual",
     "OUTDATED": "Outdated",
     "UNRELATED": "Unrelated",
 }
 _CLASSIFICATION_ORDER: dict[SourceRelevanceClass, int] = {
     "RELEVANT": 0,
-    "CONTEXTUAL": 1,
-    "OUTDATED": 2,
-    "UNRELATED": 3,
+    "SCIENTIFIC_CONTEXT": 1,
+    "CONTEXTUAL": 2,
+    "OUTDATED": 3,
+    "UNRELATED": 4,
 }
 
 
@@ -108,15 +110,32 @@ def build_citations_and_strength(
         if classification == "RELEVANT"
     ]
     relevant_count = len(relevant_pairs)
+    scientific_context_credible = [
+        (source, assessment)
+        for source, assessment, classification in classified_pairs
+        if classification == "SCIENTIFIC_CONTEXT"
+        and source.source_type in {"official_agency", "lgu", "news"}
+    ]
 
     if relevant_count == 0:
+        if scientific_context_credible:
+            context_count = len(scientific_context_credible)
+            noun = "source" if context_count == 1 else "sources"
+            return citations, EvidenceStrength(
+                level="WEAK",
+                label="Weak",
+                bars=1,
+                source_count=context_count,
+                independent_source_count=0,
+                summary=f"Weak · {context_count} scientific context {noun}",
+            )
         return citations, EvidenceStrength(
             level="NONE",
             label="None",
             bars=0,
             source_count=0,
             independent_source_count=0,
-            summary="None · 0 relevant sources",
+            summary="None · 0 claim-specific sources",
         )
 
     def _is_temporally_valid_for_stance(source: MergedSource, stance: SourceStance) -> bool:

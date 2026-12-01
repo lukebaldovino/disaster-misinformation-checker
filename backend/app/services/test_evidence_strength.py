@@ -176,6 +176,39 @@ class EvidenceStrengthTests(unittest.TestCase):
         self.assertEqual(strength.source_count, 0)
         self.assertEqual(strength.independent_source_count, 0)
 
+    def test_scientific_context_only_yields_weak_strength_instead_of_none(self) -> None:
+        merged = prepare_merged_sources(
+            [
+                EvidenceItem(
+                    text="PHIVOLCS guidance: earthquakes cannot be predicted.",
+                    url="https://www.phivolcs.dost.gov.ph/faq-earthquake-prediction",
+                    title="PHIVOLCS Earthquake Prediction FAQ",
+                    source_type="live_web",
+                )
+            ]
+        )
+        assessments = [
+            SourceAssessment(
+                id="S1",
+                classification="SCIENTIFIC_CONTEXT",
+                relevance="medium",
+                stance="neutral_or_context",
+            )
+        ]
+
+        citations, strength = build_citations_and_strength(
+            verdict="INSUFFICIENT_EVIDENCE",
+            merged_sources=merged,
+            source_assessments=assessments,
+        )
+
+        self.assertEqual(citations[0].classification, "SCIENTIFIC_CONTEXT")
+        self.assertEqual(citations[0].classification_label, "Scientific Context")
+        self.assertEqual(strength.level, "WEAK")
+        self.assertEqual(strength.bars, 1)
+        self.assertEqual(strength.independent_source_count, 0)
+        self.assertIn("scientific context", strength.summary)
+
 
 if __name__ == "__main__":
     unittest.main()

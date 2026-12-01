@@ -720,6 +720,7 @@ img { max-width: 100%; }
 .overview-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .overview-pill { display: inline-flex; align-items: center; min-height: 30px; padding: 4px 12px; border: 1px solid var(--line-blue); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 12.5px; font-weight: 800; }
 .overview-pill.is-positive { border-color: var(--green-border); background: var(--green-soft); color: var(--green); }
+.overview-pill.is-context { border-color: var(--line-blue); background: var(--blue-soft); color: var(--badge-ink); }
 .overview-pill.is-none { border-color: var(--amber-border); background: var(--amber-soft); color: var(--amber); }
 .why-card { margin-top: 18px; padding: 24px 28px; border: 1px solid var(--line); border-radius: 19px; background: var(--surface-why); }
 .why-card h2 { margin: 0 0 10px; font-size: 22px; }
@@ -744,6 +745,7 @@ img { max-width: 100%; }
 .source-badge { display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 24px; padding: 3px 11px; border-radius: 999px; font-size: 11px; font-weight: 800; letter-spacing: .03em; white-space: nowrap; }
 .source-badges { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; flex: 0 0 auto; }
 .relevance-badge-relevant { background: var(--green-soft); color: var(--green); }
+.relevance-badge-scientific { background: var(--blue-soft); color: var(--badge-ink); border: 1px solid var(--line-blue); }
 .relevance-badge-contextual { background: var(--blue-soft); color: var(--badge-ink); }
 .relevance-badge-outdated { background: var(--amber-soft); color: #8b4a18; }
 .relevance-badge-unrelated { background: var(--surface-muted); color: var(--muted); }

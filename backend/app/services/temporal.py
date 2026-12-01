@@ -11,6 +11,23 @@ from zoneinfo import ZoneInfo
 MANILA_TZ = ZoneInfo("Asia/Manila")
 
 TemporalIntent = Literal["current_event", "historical", "evergreen"]
+ClaimType = Literal[
+    "past_event",
+    "current_event",
+    "future_forecast",
+    "specific_prediction",
+    "official_warning",
+    "general_scientific",
+]
+HazardCategory = Literal[
+    "earthquake",
+    "volcano",
+    "typhoon",
+    "flood",
+    "tsunami",
+    "landslide",
+    "general",
+]
 FreshnessStatus = Literal[
     "current",
     "recent",
@@ -51,13 +68,110 @@ _STATUS_EVENT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 _EVERGREEN_PREFIX = re.compile(
     r"^\s*(?:what\s+(?:is|are|does|do)|how\s+(?:to|do|does|can|should)|why\s+(?:do|does|is|are)|"
+    r"can\s+(?:earthquakes?|volcan(?:o|oes)|typhoons?|tsunamis?|landslides?)|is\s+it\s+possible\s+to|"
     r"explain|define|meaning\s+of|checklist\s+for|tips\s+for|difference\s+between)\b",
     re.IGNORECASE,
 )
 
+_GENERAL_QUESTION_PREFIX = re.compile(
+    r"^\s*(?:does|do|is|are|can|could)\b",
+    re.IGNORECASE,
+)
+
+_GENERAL_SCIENTIFIC_STATEMENT_RE = re.compile(
+    r"\b(?:earthquakes?|lindol|volcan(?:o|oes)|typhoons?|bagyo|tsunamis?|landslides?|aftershocks?|fault\s+lines?|floodwater)\b"
+    r"[^.!?\n]{0,80}\b(?:can\s+be|cannot\s+be|can't\s+be|could\s+be|always|never|usually|typically|"
+    r"generally|predicted\s+accurately|prevented|caused\s+by|cause\s+(?:a|an|destructive)?\s*tsunamis?|"
+    r"safe\s+to\s+drink|before\s+they\s+happen|days?\s+(?:in\s+advance|before))\b",
+    re.IGNORECASE,
+)
+
+_PUBLICATION_DATE_CUE_RE = re.compile(
+    r"\b(?:published|updated|posted|issued|as\s+of|dated|date)\s*[:\-]?\s*([^\n.;]{4,45})",
+    re.IGNORECASE,
+)
+
+_FUTURE_TIME_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("tomorrow", re.compile(r"\btomorrow\b|\bbukas\b", re.IGNORECASE)),
+    ("next week", re.compile(r"\bnext\s+week\b|\bsusunod\s+na\s+linggo\b", re.IGNORECASE)),
+    ("next month", re.compile(r"\bnext\s+month\b|\bsusunod\s+na\s+buwan\b", re.IGNORECASE)),
+    ("this weekend", re.compile(r"\bthis\s+weekend\b", re.IGNORECASE)),
+    ("upcoming days", re.compile(r"\bin\s+\d+\s+(?:hours?|days?|weeks?)\b|\bsoon\b", re.IGNORECASE)),
+    (
+        "future verb",
+        re.compile(
+            r"\b(?:will\s+(?:hit|strike|happen|occur|erupt|landfall|affect|flood|bring)|"
+            r"is\s+going\s+to\s+(?:hit|strike|happen|occur|erupt)|"
+            r"tatama|mangyayari|sasabog)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_PREDICTION_CUE_RE = re.compile(
+    r"\b(?:predict(?:ed|ing|ion|s)?|foretold|prophecy|hula|prediksyon|the\s+big\s+one|seismic\s+gap)\b",
+    re.IGNORECASE,
+)
+
+_OFFICIAL_WARNING_CUE_RE = re.compile(
+    r"\b(?:signal\s*(?:no\.?|number|#)?\s*[1-5]|tcws|alert\s+level\s*[0-5]|"
+    r"(?:red|orange|yellow)\s+(?:rainfall\s+)?warning|"
+    r"(?:flood|flash\s+flood|rainfall|thunderstorm|storm\s+surge|lahar|landslide|tsunami|gale)\s+(?:warning|advisory)|"
+    r"evacuat(?:e|ion)\s+order|classes?\s+(?:are|have\s+been)?\s*(?:suspended|cancelled|canceled)|"
+    r"walang\s+pasok|(?:pagasa|phivolcs|ndrrmc|lgu)\s+(?:issued|hoisted|raised|declared|ordered))\b",
+    re.IGNORECASE,
+)
+
+_TOMORROW_PATTERN = re.compile(r"\btomorrow\b|\bbukas\b", re.IGNORECASE)
+_NEXT_WEEK_PATTERN = re.compile(r"\bnext\s+week\b|\bsusunod\s+na\s+linggo\b", re.IGNORECASE)
+
+_HAZARD_PATTERNS: tuple[tuple[HazardCategory, re.Pattern[str]], ...] = (
+    (
+        "earthquake",
+        re.compile(
+            r"\b(?:earthquakes?|lindol|seismic|tremor|magnitude|aftershocks?|epicenter|fault(?:\s+line)?|the\s+big\s+one)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("tsunami", re.compile(r"\b(?:tsunamis?|tidal\s+wave)\b", re.IGNORECASE)),
+    (
+        "volcano",
+        re.compile(
+            r"\b(?:volcan(?:o|oes|ic)|bulkan|eruption|erupt(?:ing|ed)?|ashfall|lahar|pyroclastic|taal|mayon|kanlaon|pinatubo|bulusan)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "typhoon",
+        re.compile(
+            r"\b(?:typhoons?|bagyo(?:ng)?|tropical\s+(?:cyclone|storm|depression)|super\s+typhoon|tcws|signal\s*(?:no\.?|number|#)?\s*[1-5]|wind\s+signal|landfall|lpa)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "flood",
+        re.compile(
+            r"\b(?:flood(?:s|ed|ing)?|flash\s+flood|baha(?:in)?|rainfall|heavy\s+rain|monsoon|habagat|amihan|dam\s+(?:release|gates?|spillway)|marikina\s+river)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("landslide", re.compile(r"\b(?:landslides?|mudslides?|rockslides?|guho|sinkholes?)\b", re.IGNORECASE)),
+)
+
+_HAZARD_AGENCY: dict[HazardCategory, str] = {
+    "earthquake": "PHIVOLCS",
+    "tsunami": "PHIVOLCS",
+    "volcano": "PHIVOLCS",
+    "typhoon": "PAGASA",
+    "flood": "PAGASA",
+    "landslide": "MGB PHIVOLCS",
+    "general": "NDRRMC PAGASA PHIVOLCS",
+}
+
 _RELATIVE_STRIP = re.compile(
     r"\b(?:today|currently|right\s+now|this\s+morning|this\s+afternoon|this\s+evening|"
-    r"tonight|as\s+of\s+now|ngayong\s+araw|ngayon|kanina|mamaya|kasalukuyan)\b",
+    r"tonight|as\s+of\s+now|tomorrow|bukas|next\s+week|susunod\s+na\s+linggo|"
+    r"ngayong\s+araw|ngayon|kanina|mamaya|kasalukuyan)\b",
     re.IGNORECASE,
 )
 
@@ -124,6 +238,10 @@ class ClaimTemporalProfile:
     tavily_time_range: Literal["day", "week", "month", "year"] | None
     tavily_start_date: str | None = None
     tavily_end_date: str | None = None
+    claim_type: ClaimType = "current_event"
+    hazard_category: HazardCategory = "general"
+    pinecone_query: str = ""
+    has_explicit_day_anchor: bool = False
 
 
 def now_manila() -> datetime:
@@ -253,18 +371,114 @@ def compute_valid_until(
     return None
 
 
+def _detect_hazard_category(claim: str) -> HazardCategory:
+    for category, pattern in _HAZARD_PATTERNS:
+        if pattern.search(claim):
+            return category
+    return "general"
+
+
+def _build_search_queries(
+    *,
+    normalized_claim: str,
+    claim_type: ClaimType,
+    hazard_category: HazardCategory,
+    target_date: date | None,
+    manila_today: date,
+    has_explicit_day_anchor: bool,
+) -> tuple[str, str, Literal["day", "week", "month", "year"] | None]:
+    """Construct claim-type-aware queries for Pinecone and Tavily."""
+    agency = _HAZARD_AGENCY[hazard_category]
+    lowered = normalized_claim.casefold()
+    stripped_claim = " ".join(_RELATIVE_STRIP.sub(" ", normalized_claim).split()).strip(" .?!")
+    if not stripped_claim:
+        stripped_claim = normalized_claim.strip(" .?!")
+
+    if claim_type == "specific_prediction":
+        if hazard_category in {"earthquake", "tsunami"}:
+            fault_terms = (
+                "West Valley Fault The Big One "
+                if ("big one" in lowered or "valley fault" in lowered)
+                else ""
+            )
+            pinecone_query = (
+                f"{stripped_claim} {fault_terms}PHIVOLCS earthquake prediction "
+                "cannot be predicted fault preparedness"
+            ).strip()
+            tavily_query = (
+                f"PHIVOLCS {fault_terms}earthquake prediction cannot predict earthquakes "
+                "official advisory"
+            ).strip()
+        elif hazard_category == "volcano":
+            pinecone_query = f"{stripped_claim} PHIVOLCS volcano eruption prediction alert level advisory"
+            tavily_query = f"PHIVOLCS {stripped_claim} volcano alert level eruption prediction"
+        else:
+            pinecone_query = f"{stripped_claim} {agency} official advisory prediction"
+            tavily_query = f"{agency} {stripped_claim} official advisory"
+        return pinecone_query, tavily_query, None
+
+    if claim_type == "general_scientific":
+        if hazard_category == "earthquake":
+            pinecone_query = (
+                f"{stripped_claim} PHIVOLCS earthquake prediction science cannot be predicted"
+            )
+            tavily_query = f"PHIVOLCS {stripped_claim} scientific consensus"
+        else:
+            pinecone_query = f"{stripped_claim} {agency} disaster science guide"
+            tavily_query = f"{agency} {stripped_claim}"
+        return pinecone_query, tavily_query, None
+
+    if claim_type == "past_event":
+        pinecone_query = f"{normalized_claim} {agency}".strip()
+        tavily_query = normalized_claim
+        return pinecone_query, tavily_query, None
+
+    # current_event, future_forecast, official_warning
+    is_suspension_claim = bool(
+        "class" in lowered and ("suspend" in lowered or "cancel" in lowered)
+        or "walang pasok" in lowered
+    )
+    anchor_date = target_date or manila_today
+    date_phrase = anchor_date.strftime("%B %d %Y")
+    if is_suspension_claim:
+        pinecone_query = f"{stripped_claim} LGU DepEd suspension advisory"
+    elif hazard_category == "earthquake":
+        pinecone_query = f"{stripped_claim} PHIVOLCS earthquake bulletin seismic information"
+    elif hazard_category == "volcano":
+        pinecone_query = f"{stripped_claim} PHIVOLCS volcano bulletin alert level"
+    elif hazard_category in {"typhoon", "flood"}:
+        pinecone_query = f"{stripped_claim} PAGASA weather advisory bulletin"
+    else:
+        pinecone_query = f"{stripped_claim} {agency}".strip()
+
+    if is_suspension_claim:
+        agency_suffix = "" if any(term in lowered for term in ("lgu", "deped", "mayor", "city")) else " LGU"
+    else:
+        agency_suffix = "" if agency.split()[0].lower() in lowered else f" {agency.split()[0]}"
+
+    if has_explicit_day_anchor or claim_type == "future_forecast":
+        tavily_query = f"{stripped_claim} {date_phrase}{agency_suffix}".strip()
+    else:
+        tavily_query = f"{stripped_claim}{agency_suffix}".strip()
+    return pinecone_query, tavily_query, "week"
+
+
 def analyze_claim_temporality(
     claim: str,
     *,
     now: datetime | None = None,
 ) -> ClaimTemporalProfile:
-    """Classify claim temporal intent and construct Asia/Manila search anchors."""
+    """Classify claim type, temporal intent, and construct Asia/Manila search queries."""
     manila_now = ensure_manila(now)
     manila_today = manila_now.date()
     normalized_claim = " ".join(claim.split()).strip()
+    hazard_category = _detect_hazard_category(normalized_claim)
 
     triggers = [
         label for label, pattern in _CURRENT_TIME_PATTERNS if pattern.search(normalized_claim)
+    ]
+    future_triggers = [
+        label for label, pattern in _FUTURE_TIME_PATTERNS if pattern.search(normalized_claim)
     ]
     status_triggers = [
         label for label, pattern in _STATUS_EVENT_PATTERNS if pattern.search(normalized_claim)
@@ -272,65 +486,147 @@ def analyze_claim_temporality(
 
     explicit_date = extract_date_from_text(normalized_claim)
     has_yesterday = bool(_YESTERDAY_PATTERN.search(normalized_claim))
+    has_tomorrow = bool(_TOMORROW_PATTERN.search(normalized_claim))
+    has_next_week = bool(_NEXT_WEEK_PATTERN.search(normalized_claim))
+
     if has_yesterday and explicit_date is None:
         explicit_date = manila_today - timedelta(days=1)
         triggers.append("yesterday")
+    elif has_tomorrow and explicit_date is None:
+        explicit_date = manila_today + timedelta(days=1)
+    elif has_next_week and explicit_date is None:
+        explicit_date = manila_today + timedelta(days=7)
 
     month_year_match = _MONTH_YEAR_ONLY.search(normalized_claim)
     year_only_match = _YEAR_ONLY.search(normalized_claim)
 
     explicit_is_historical = False
+    explicit_is_future = False
     if explicit_date is not None:
-        age_days = (manila_today - explicit_date).days
-        if age_days > 14:
+        day_delta = (explicit_date - manila_today).days
+        if day_delta < -14:
             explicit_is_historical = True
+        elif day_delta > 0:
+            explicit_is_future = True
     elif month_year_match is not None:
         month = _MONTH_MAP.get(month_year_match.group("month").lower(), 1)
         year = int(month_year_match.group("year"))
         if (year, month) < (manila_today.year, manila_today.month):
             explicit_is_historical = True
+        elif (year, month) > (manila_today.year, manila_today.month):
+            explicit_is_future = True
     elif year_only_match is not None:
-        if int(year_only_match.group("year")) < manila_today.year:
+        year = int(year_only_match.group("year"))
+        if year < manila_today.year:
             explicit_is_historical = True
+        elif year > manila_today.year:
+            explicit_is_future = True
 
-    is_evergreen_question = bool(_EVERGREEN_PREFIX.search(normalized_claim)) and not triggers
+    has_prediction_cue = bool(_PREDICTION_CUE_RE.search(normalized_claim))
+    has_official_warning_cue = bool(_OFFICIAL_WARNING_CUE_RE.search(normalized_claim))
+    is_evergreen_question = (
+        bool(_EVERGREEN_PREFIX.search(normalized_claim))
+        and not triggers
+        and not future_triggers
+    )
+    is_general_hazard_question = (
+        bool(_GENERAL_QUESTION_PREFIX.search(normalized_claim))
+        and hazard_category != "general"
+        and not triggers
+        and not future_triggers
+        and not status_triggers
+        and not has_official_warning_cue
+        and explicit_date is None
+        and not explicit_is_historical
+        and not explicit_is_future
+        and not re.search(r"\b(?:occurred|happened|struck|erupted|in\s+[A-Z][a-z]+)\b", normalized_claim)
+    )
+    is_general_science_stmt = (
+        bool(_GENERAL_SCIENTIFIC_STATEMENT_RE.search(normalized_claim))
+        and not triggers
+        and not future_triggers
+        and not explicit_is_historical
+        and not explicit_is_future
+        and not has_official_warning_cue
+    )
 
-    if explicit_is_historical and not triggers:
+    if explicit_is_historical and not triggers and not future_triggers:
+        claim_type: ClaimType = "past_event"
         intent: TemporalIntent = "historical"
         is_time_sensitive = False
-    elif triggers or status_triggers or (explicit_date is not None and not explicit_is_historical):
-        intent = "current_event"
-        is_time_sensitive = True
-    elif is_evergreen_question:
+    elif (
+        is_evergreen_question
+        or is_general_hazard_question
+        or is_general_science_stmt
+        or "preparedness" in normalized_claim.lower()
+    ):
+        claim_type = "general_scientific"
         intent = "evergreen"
         is_time_sensitive = False
+    elif has_prediction_cue or (
+        (future_triggers or explicit_is_future)
+        and hazard_category in {"earthquake", "tsunami", "volcano"}
+    ):
+        claim_type = "specific_prediction"
+        intent = "current_event"
+        is_time_sensitive = True
+    elif future_triggers or explicit_is_future:
+        claim_type = "future_forecast"
+        intent = "current_event"
+        is_time_sensitive = True
+    elif has_official_warning_cue or status_triggers:
+        claim_type = "official_warning"
+        intent = "current_event"
+        is_time_sensitive = True
+    elif triggers or (explicit_date is not None and not explicit_is_historical):
+        claim_type = "current_event"
+        intent = "current_event"
+        is_time_sensitive = True
     else:
-        intent = "evergreen" if "preparedness" in normalized_claim.lower() else "current_event"
-        is_time_sensitive = intent == "current_event"
+        claim_type = "current_event"
+        intent = "current_event"
+        is_time_sensitive = True
+
+    day_anchor_triggers = {
+        "today",
+        "yesterday",
+        "tonight",
+        "this morning",
+        "this afternoon",
+        "this evening",
+        "now",
+        "ngayon",
+        "kanina",
+    }
+    has_explicit_day_anchor = bool(
+        any(t in day_anchor_triggers for t in triggers)
+        or (explicit_date is not None and explicit_date <= manila_today)
+    )
 
     target_date = explicit_date or (manila_today if intent == "current_event" else None)
+    pinecone_query, tavily_query, default_time_range = _build_search_queries(
+        normalized_claim=normalized_claim,
+        claim_type=claim_type,
+        hazard_category=hazard_category,
+        target_date=target_date,
+        manila_today=manila_today,
+        has_explicit_day_anchor=has_explicit_day_anchor,
+    )
 
-    if intent == "current_event":
-        anchor_date = target_date or manila_today
-        date_phrase = anchor_date.strftime("%B %d %Y")
-        base_query = _RELATIVE_STRIP.sub(" ", normalized_claim)
-        base_query = " ".join(base_query.split()).strip(" .?!")
-        tavily_query = f"{base_query} {date_phrase}".strip() if base_query else normalized_claim
-        if explicit_date is not None:
-            tavily_time_range = None
-            tavily_start_date = (explicit_date - timedelta(days=1)).isoformat()
-            tavily_end_date = (min(manila_today, explicit_date + timedelta(days=2))).isoformat()
-        else:
-            tavily_time_range = "week"
-            tavily_start_date = None
-            tavily_end_date = None
-    else:
-        tavily_query = normalized_claim
+    tavily_start_date: str | None = None
+    tavily_end_date: str | None = None
+    if claim_type in {"specific_prediction", "general_scientific", "past_event"}:
         tavily_time_range = None
-        tavily_start_date = None
-        tavily_end_date = None
+    elif claim_type == "future_forecast":
+        tavily_time_range = "week"
+    elif explicit_date is not None and explicit_date <= manila_today:
+        tavily_time_range = None
+        tavily_start_date = (explicit_date - timedelta(days=1)).isoformat()
+        tavily_end_date = (min(manila_today, explicit_date + timedelta(days=2))).isoformat()
+    else:
+        tavily_time_range = default_time_range
 
-    all_triggers = tuple(dict.fromkeys([*triggers, *status_triggers]))
+    all_triggers = tuple(dict.fromkeys([*triggers, *future_triggers, *status_triggers]))
     return ClaimTemporalProfile(
         claim=normalized_claim,
         intent=intent,
@@ -344,6 +640,10 @@ def analyze_claim_temporality(
         tavily_time_range=tavily_time_range,
         tavily_start_date=tavily_start_date,
         tavily_end_date=tavily_end_date,
+        claim_type=claim_type,
+        hazard_category=hazard_category,
+        pinecone_query=pinecone_query,
+        has_explicit_day_anchor=has_explicit_day_anchor,
     )
 
 
@@ -388,7 +688,16 @@ def classify_evidence_freshness(
         resolved_dt = parse_date_to_manila(date_str)
 
     if resolved_dt is None:
-        extracted = extract_date_from_text(f"{title or ''} {text or ''}", url)
+        extracted = extract_date_from_text(title, url)
+        if extracted is None and text:
+            cue_match = _PUBLICATION_DATE_CUE_RE.search(text)
+            candidate_text = cue_match.group(1) if cue_match else text[:220]
+            body_extracted = extract_date_from_text(candidate_text, None)
+            if (
+                body_extracted is not None
+                and (manila_now.date() - body_extracted).days <= 365
+            ):
+                extracted = body_extracted
         if extracted is not None:
             resolved_dt = datetime(extracted.year, extracted.month, extracted.day, tzinfo=MANILA_TZ)
 
@@ -431,18 +740,22 @@ def is_source_outdated_for_claim(
     if freshness_status == "undated" or profile.target_date is None:
         return False
 
+    if not profile.has_explicit_day_anchor:
+        return False
+
     parsed_source = parse_date_to_manila(source_date)
     if parsed_source is None:
         return False
     source_day = parsed_source.date()
-    if source_day >= profile.target_date:
+    effective_anchor = min(profile.target_date, profile.manila_now.date())
+    if source_day >= effective_anchor:
         return False
 
     parsed_valid = parse_date_to_manila(valid_until)
-    if parsed_valid is not None and parsed_valid.date() >= profile.target_date:
+    if parsed_valid is not None and parsed_valid.date() >= effective_anchor:
         return False
 
-    days_before_target = (profile.target_date - source_day).days
+    days_before_target = (effective_anchor - source_day).days
     if days_before_target > 1:
         return True
 

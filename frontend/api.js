@@ -8,7 +8,13 @@ export const API_BASE_URL = (
 ).replace(/\/+$/, '');
 
 const VALID_VERDICTS = ['SUPPORTED', 'CONTRADICTED', 'INSUFFICIENT_EVIDENCE'];
-const VALID_CLASSIFICATIONS = ['RELEVANT', 'CONTEXTUAL', 'UNRELATED', 'OUTDATED'];
+const VALID_CLASSIFICATIONS = [
+  'RELEVANT',
+  'SCIENTIFIC_CONTEXT',
+  'CONTEXTUAL',
+  'UNRELATED',
+  'OUTDATED',
+];
 const VALID_THUMBNAIL_CATEGORIES = [
   'Earthquake',
   'Typhoon / Tropical Cyclone',
@@ -94,7 +100,9 @@ function validateAssessment(payload) {
     && typeof payload.evidence_strength.summary === 'string';
 
   const validCounts = typeof payload?.sources_retrieved === 'number'
-    && typeof payload?.relevant_sources === 'number';
+    && typeof payload?.relevant_sources === 'number'
+    && (payload?.scientific_context_sources === undefined
+      || typeof payload?.scientific_context_sources === 'number');
   const validTimestamp = typeof payload?.verification_timestamp === 'string';
 
   const validPublicId = payload?.public_id === undefined

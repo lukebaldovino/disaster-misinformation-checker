@@ -111,6 +111,7 @@ _DISASTER_EXPLICIT_RE = re.compile(
     r"lpa|low\s+pressure\s+area|itcz|monsoon|habagat|amihan|shear\s+line|thunderstorm|"
     r"rainfall\s+(?:warning|advisory)|heavy\s+rain(?:fall)?|storm\s+surge|daluyong|baha(?:in)?|flood(?:s|ed|ing)?|flash\s+flood|"
     r"earthquakes?|lindol|aftershocks?|seismic|tremor|magnitude|intensity\s+[ivx1-9]+|epicenter|fault\s+line|trench|"
+    r"(?:west|east|marikina)\s+valley\s+fault|"
     r"tsunami|tidal\s+wave|"
     r"volcan(?:o|oes|ic)|bulkan|eruption|erupt(?:ing|ed)?|ashfall|ash\s+fall|lahar|pyroclastic|magma|lava|vog|alert\s+level\s*[0-5]?|"
     r"landslides?|mudslides?|rockslides?|sinkholes?|guho|"
@@ -134,7 +135,8 @@ _CONTEXTUAL_DISASTER_RE = re.compile(
     r"\b(?:power\s+outage|blackout|brownout|bridge\s+(?:passable|closed|open)|road\s+(?:closed|passable|flooded)|impassable|stranded|higher\s+ground|coastal\s+area)\b|"
     r"\b(?:storm|rain|weather|wind|gusts?|ulan|hangin)\b[^.!?\n]{0,45}\b(?:warning|advisory|signal|cancel(?:led|ed)?|suspend(?:ed)?|safe|damage|alert)\b|"
     r"\b(?:official|government|lgu|city|municipality|province|mayor|governor|barangay)\b[^.!?\n]{0,50}\b(?:advisory|warning|bulletin|alert|announcement|order|notice|cancel(?:led|ed)?|suspend(?:ed)?|evacuat(?:e|ion)|work|classes)\b|"
-    r"\b(?:is\s+it\s+true|rumor|fake\s+news|circulating)\b[^.!?\n]{0,50}\b(?:evacuat(?:e|ion)|warning|alert|advisory|closed|suspend(?:ed)?|cancel(?:led|ed)?|siren|dam|spillway|babala|abiso|ligtas)\b"
+    r"\b(?:is\s+it\s+true|rumor|fake\s+news|circulating)\b[^.!?\n]{0,50}\b(?:evacuat(?:e|ion)|warning|alert|advisory|closed|suspend(?:ed)?|cancel(?:led|ed)?|siren|dam|spillway|babala|abiso|ligtas)\b|"
+    r"\bthe\s+big\s+one\b[^.!?\n]{0,35}\b(?:earthquake|quake|lindol|fault|hit|strike|happen(?:ing)?|occur|coming|tomorrow|soon|manila|luzon|phivolcs|real|true)\b"
     r")",
     re.IGNORECASE,
 )

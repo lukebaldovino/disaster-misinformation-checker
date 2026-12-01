@@ -332,9 +332,13 @@ def _default_temporal_filter(temporal_profile: ClaimTemporalProfile) -> dict[str
     return base
 
 
-def _freshness_rank(intent: str, freshness_status: str) -> int:
-    if intent == "evergreen":
-        order = {"evergreen": 0, "current": 1, "recent": 2, "undated": 3, "stale": 4}
+def _freshness_rank(
+    intent: str,
+    freshness_status: str,
+    claim_type: str | None = None,
+) -> int:
+    if claim_type in {"specific_prediction", "general_scientific"} or intent == "evergreen":
+        order = {"evergreen": 0, "current": 0, "recent": 0, "undated": 1, "stale": 2}
     elif intent == "historical":
         order = {"historical": 0, "stale": 1, "recent": 2, "current": 3, "evergreen": 4, "undated": 5, "expired": 6}
     else:
@@ -362,9 +366,14 @@ def search_similar_chunks(
     anchor_now = now or profile.manila_now
     effective_filter = dict(filter) if filter is not None else _default_temporal_filter(profile)
     query_top_k = max(top_k * 4, 12) if filter is None else top_k
+    query_string = (
+        profile.pinecone_query.strip()
+        if filter is None and getattr(profile, "pinecone_query", "").strip()
+        else claim
+    )
 
     response = (retriever or _get_default_retriever()).query_text(
-        claim,
+        query_string,
         top_k=query_top_k,
         model_name=model_name,
         filter=effective_filter,
@@ -399,10 +408,15 @@ def search_similar_chunks(
                 now=anchor_now,
             )
             if profile.intent == "current_event" and freshness_status in {"expired", "historical", "stale"}:
-                continue
+                if not (
+                    profile.claim_type == "specific_prediction"
+                    and freshness_status == "stale"
+                    and meta_dict.get("document_type") == "guide"
+                ):
+                    continue
             if profile.intent == "evergreen" and freshness_status in {"expired", "historical"}:
                 continue
-            rank = _freshness_rank(profile.intent, freshness_status)
+            rank = _freshness_rank(profile.intent, freshness_status, profile.claim_type)
         else:
             rank = 0
 
