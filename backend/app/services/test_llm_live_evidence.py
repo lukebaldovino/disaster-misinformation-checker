@@ -207,7 +207,7 @@ class LiveEvidencePromptTests(unittest.TestCase):
         self.assertTrue(all(src.stance == "neutral_or_context" for src in assessment.sources))
         self.assertEqual({src.classification for src in assessment.sources}, {"OUTDATED", "CONTEXTUAL"})
         config = client_class.return_value.models.generate_content.call_args.kwargs["config"]
-        self.assertEqual(config.temperature, 0.0)
+        self.assertIsNone(config.temperature)
         self.assertEqual(config.seed, 42)
 
     @patch.dict(

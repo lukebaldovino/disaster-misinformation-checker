@@ -235,9 +235,10 @@ def _generate_with_retry(
                 continue
 
             logger.error(
-                "Gemini API request failed (status=%s, error=%s)",
+                "Gemini API request failed (status=%s, error=%s): %s",
                 code,
                 type(exc).__name__,
+                exc,
             )
             if code == 503 or isinstance(exc, errors.ServerError):
                 status_code = code if isinstance(code, int) else 503
@@ -912,7 +913,6 @@ def assess_claim(
         system_instruction=SYSTEM_INSTRUCTION,
         response_mime_type="application/json",
         response_schema=_response_schema(),
-        temperature=0.0,
         seed=42,
     )
     prompt = _build_prompt(claim, merged_sources, profile)
