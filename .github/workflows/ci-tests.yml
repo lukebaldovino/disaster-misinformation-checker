@@ -1,0 +1,59 @@
+name: Backend Unit Tests
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: backend/app:.
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements-worker.txt"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install -r requirements-render.txt -r requirements-worker.txt
+
+      - name: Run backend unit test suites
+        run: |
+          python -m unittest \
+            backend/app/services/test_postgres_routing.py \
+            backend/app/services/test_latest_checks_db.py \
+            backend/app/services/test_input_guard.py \
+            backend/app/services/test_temporal.py \
+            backend/app/services/test_source_classifier.py \
+            backend/app/services/test_evidence_strength.py \
+            backend/app/services/test_thumbnail_classifier.py \
+            backend/app/services/test_llm_live_evidence.py \
+            backend/app/services/test_verification_quality.py \
+            backend/app/services/test_tavily_search.py \
+            backend/app/services/test_security_hardening.py \
+            backend/app/services/test_consistency.py \
+            backend/app/api/routes/test_checker.py \
+            backend/app/document_management/test_registry.py \
+            backend/app/rag/test_onnx_embeddings.py \
+            backend/app/rag/test_cleanup_migration.py \
+            backend/app/rag/test_document_registry.py \
+            backend/app/rag/test_html_ingestion.py \
+            backend/app/rag/test_index_migration.py \
+            backend/app/rag/test_index_pdfs.py \
+            backend/app/rag/test_ocr_ingestion.py \
+            backend/app/rag/test_provenance.py \
+            backend/app/rag/test_temporal_retrieval.py \
+            backend/app/rag/test_text_preprocessing.py \
+            backend/app/worker/test_worker.py

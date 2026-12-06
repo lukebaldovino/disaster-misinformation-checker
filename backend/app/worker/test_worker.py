@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -160,6 +161,36 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(bulusan.language, "en")
         self.assertEqual(bulusan.bulletin_date, "23 November 2026")
         self.assertIn("lang=en", bulusan.source_url)
+
+    def test_worker_skips_when_source_lock_is_held(self) -> None:
+        from . import worker as worker_module
+
+        with tempfile.TemporaryDirectory() as directory:
+            db_path = Path(directory) / "registry.db"
+            with DocumentRegistry(db_path) as registry:
+                self.assertTrue(registry.acquire_lock("source:PAGASA", "other-runner", ttl_seconds=600))
+            result = worker_module.run_source("PAGASA", registry_path=db_path, dry_run=True)
+            self.assertEqual(result["status"], "locked")
+            self.assertEqual(result["processed"], 0)
+
+    def test_worker_cli_exits_nonzero_on_failed_run(self) -> None:
+        from . import worker as worker_module
+
+        with (
+            patch.object(worker_module, "run_source", return_value={"status": "failed", "errors": ["boom"]}),
+            patch.object(sys, "argv", ["worker.py", "--source", "PAGASA"]),
+        ):
+            with self.assertRaises(SystemExit) as ctx:
+                worker_module.main()
+            self.assertEqual(ctx.exception.code, 1)
+
+    def test_adapter_registry_builds_both_pagasa_and_phivolcs(self) -> None:
+        from .adapters.registry import build_adapter
+
+        pagasa = build_adapter("PAGASA", {"adapter": "pagasa"})
+        phivolcs = build_adapter("PHIVOLCS", {"adapter": "phivolcs_wovodat"})
+        self.assertEqual(pagasa.source_name, "PAGASA")
+        self.assertEqual(phivolcs.source_name, "PHIVOLCS")
 
 
 if __name__ == "__main__":

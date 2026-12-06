@@ -2,6 +2,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -125,10 +126,12 @@ class RepeatedClaimConsistencyTests(unittest.IsolatedAsyncioTestCase):
             )
 
         with (
+            tempfile.TemporaryDirectory() as tmpdir,
             patch.dict(
                 os.environ,
                 {
                     "TAMARAW_CHECK_CACHE_TTL_SECONDS": "300",
+                    "TAMARAW_LATEST_CHECKS_DB": str(Path(tmpdir) / "latest_checks.db"),
                     "GEMINI_API_KEY": "test-key",
                     "TAVILY_API_KEY": "test-key",
                 },

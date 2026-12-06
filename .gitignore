@@ -24,8 +24,15 @@ output/
 
 .venv
 
-#SQLite database files
+# SQLite database files and downloaded runtime artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
 data/document_registry.db
 backend/data/latest_checks.db
 backend/data/latest_checks.db-shm
 backend/data/latest_checks.db-wal
+backend/app/data/document_registry.db
+models/

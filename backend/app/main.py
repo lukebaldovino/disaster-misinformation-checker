@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -18,23 +19,20 @@ for import_path in (str(REPOSITORY_ROOT), str(APP_DIR)):
 
 load_dotenv(REPOSITORY_ROOT / ".env")
 
-from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from api.routes.checker import router
-from backend.app.document_management.registry import (
-    DEFAULT_REGISTRY_PATH,
-    DocumentRegistry,
-)
-from backend.app.worker.scheduler import DEFAULT_FORECAST_URL, build_scheduler
+from db.postgres import close_postgres_pools
+from rag.embeddings import preload_embedding_model
 from services.latest_checks_db import delete_expired_checks, init_latest_checks_db
 
 LOGGER = logging.getLogger("tamaraw.api")
 FRONTEND_DIR = REPOSITORY_ROOT / "frontend"
 _FRONTEND_TOP_LEVEL_FILES = frozenset(
     {
+        "config.js",
         "style.css",
         "app.js",
         "api.js",
@@ -45,16 +43,11 @@ _FRONTEND_TOP_LEVEL_FILES = frozenset(
 )
 DEFAULT_MAX_REQUEST_BYTES = 16384
 DEFAULT_CORS_ORIGINS = ("http://127.0.0.1:5500", "http://localhost:5500")
-REGISTRY_PATH = Path(os.getenv("TAMARAW_REGISTRY_DB", DEFAULT_REGISTRY_PATH))
-FORECAST_URL = os.getenv("TAMARAW_PAGASA_FORECAST_URL", DEFAULT_FORECAST_URL)
-PAGASA_INTERVAL_SECONDS = int(os.getenv("TAMARAW_PAGASA_INTERVAL_SECONDS", "43200"))
-PHIVOLCS_INTERVAL_SECONDS = int(os.getenv("TAMARAW_PHIVOLCS_INTERVAL_SECONDS", "3600"))
-PHIVOLCS_VERIFY: str | bool | None = os.getenv("TAMARAW_CA_BUNDLE")
-if os.getenv("TAMARAW_INSECURE_TLS") == "1":
-    PHIVOLCS_VERIFY = False
-    LOGGER.warning(
-        "TAMARAW_INSECURE_TLS=1 is set; TLS certificate verification is disabled for ingestion workers."
-    )
+DEFAULT_FORECAST_URL = "https://pubfiles.pagasa.dost.gov.ph/tamss/weather/pf.pdf"
+
+
+def _embedded_workers_enabled() -> bool:
+    return os.getenv("TAMARAW_EMBEDDED_WORKERS_ENABLED", "0").strip() == "1"
 
 
 def _max_request_bytes() -> int:
@@ -170,73 +163,106 @@ def _cleanup_expired_checks_job() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     try:
-        init_latest_checks_db()
+        await asyncio.to_thread(init_latest_checks_db)
     except Exception as exc:
         LOGGER.error("Failed to initialize latest_checks database (%s)", type(exc).__name__)
 
-    registry = DocumentRegistry(REGISTRY_PATH)
-    registry.upsert_source_config(
-        "PAGASA", "PAGASA", "pagasa", check_interval_seconds=PAGASA_INTERVAL_SECONDS
-    )
-    registry.upsert_source_config(
-        "PHIVOLCS", "PHIVOLCS", "phivolcs_wovodat", check_interval_seconds=PHIVOLCS_INTERVAL_SECONDS
-    )
-    scheduler = build_scheduler(
-        registry,
-        index_url=FORECAST_URL,
-        background=True,
-        registry_path=REGISTRY_PATH,
-        pagasa_interval_seconds=PAGASA_INTERVAL_SECONDS,
-        phivolcs_interval_seconds=PHIVOLCS_INTERVAL_SECONDS,
-        phivolcs_verify=PHIVOLCS_VERIFY,
-    )
-    scheduler.add_job(
-        scheduler.get_job("source:PAGASA").func,
-        "date",
-        run_date=None,
-        id="source:PAGASA:startup",
-        max_instances=1,
-        coalesce=True,
-        replace_existing=True,
-    )
-    scheduler.add_job(
-        scheduler.get_job("source:PHIVOLCS").func,
-        "date",
-        run_date=None,
-        id="source:PHIVOLCS:startup",
-        max_instances=1,
-        coalesce=True,
-        replace_existing=True,
-    )
-    scheduler.add_job(
-        _cleanup_expired_checks_job,
-        IntervalTrigger(hours=24, timezone="UTC"),
-        id="maintenance:latest_checks_cleanup",
-        max_instances=1,
-        coalesce=True,
-        replace_existing=True,
-        misfire_grace_time=3600,
-    )
-    scheduler.add_job(
-        _cleanup_expired_checks_job,
-        "date",
-        run_date=None,
-        id="maintenance:latest_checks_cleanup:startup",
-        max_instances=1,
-        coalesce=True,
-        replace_existing=True,
-    )
-    scheduler.start()
-    LOGGER.info(
-        "Workers started: PAGASA every %s seconds; PHIVOLCS every %s seconds",
-        PAGASA_INTERVAL_SECONDS,
-        PHIVOLCS_INTERVAL_SECONDS,
-    )
+    try:
+        active_backend = await asyncio.to_thread(preload_embedding_model)
+        LOGGER.info("Embedding backend initialized: %s", active_backend)
+    except Exception as exc:
+        LOGGER.error("Failed to preload embedding model (%s)", type(exc).__name__)
+
+    scheduler = None
+    registry = None
+    if _embedded_workers_enabled():
+        from apscheduler.triggers.interval import IntervalTrigger
+        from backend.app.document_management.registry import (
+            DEFAULT_REGISTRY_PATH,
+            DocumentRegistry,
+        )
+        from backend.app.worker.scheduler import build_scheduler
+
+        registry_path = Path(os.getenv("TAMARAW_REGISTRY_DB", DEFAULT_REGISTRY_PATH))
+        forecast_url = os.getenv("TAMARAW_PAGASA_FORECAST_URL", DEFAULT_FORECAST_URL)
+        pagasa_interval = int(os.getenv("TAMARAW_PAGASA_INTERVAL_SECONDS", "43200"))
+        phivolcs_interval = int(os.getenv("TAMARAW_PHIVOLCS_INTERVAL_SECONDS", "3600"))
+        phivolcs_verify: str | bool | None = os.getenv("TAMARAW_CA_BUNDLE")
+        if os.getenv("TAMARAW_INSECURE_TLS") == "1":
+            phivolcs_verify = False
+            LOGGER.warning(
+                "TAMARAW_INSECURE_TLS=1 is set; TLS certificate verification is disabled for embedded workers."
+            )
+
+        registry = DocumentRegistry(registry_path)
+        registry.upsert_source_config(
+            "PAGASA", "PAGASA", "pagasa", check_interval_seconds=pagasa_interval
+        )
+        registry.upsert_source_config(
+            "PHIVOLCS", "PHIVOLCS", "phivolcs_wovodat", check_interval_seconds=phivolcs_interval
+        )
+        scheduler = build_scheduler(
+            registry,
+            index_url=forecast_url,
+            background=True,
+            registry_path=registry_path,
+            pagasa_interval_seconds=pagasa_interval,
+            phivolcs_interval_seconds=phivolcs_interval,
+            phivolcs_verify=phivolcs_verify,
+        )
+        scheduler.add_job(
+            scheduler.get_job("source:PAGASA").func,
+            "date",
+            run_date=None,
+            id="source:PAGASA:startup",
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
+        scheduler.add_job(
+            scheduler.get_job("source:PHIVOLCS").func,
+            "date",
+            run_date=None,
+            id="source:PHIVOLCS:startup",
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
+        scheduler.add_job(
+            _cleanup_expired_checks_job,
+            IntervalTrigger(hours=24, timezone="UTC"),
+            id="maintenance:latest_checks_cleanup",
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+            misfire_grace_time=3600,
+        )
+        scheduler.add_job(
+            _cleanup_expired_checks_job,
+            "date",
+            run_date=None,
+            id="maintenance:latest_checks_cleanup:startup",
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
+        scheduler.start()
+        LOGGER.info(
+            "Embedded workers started: PAGASA every %s seconds; PHIVOLCS every %s seconds",
+            pagasa_interval,
+            phivolcs_interval,
+        )
+    else:
+        LOGGER.info("Embedded ingestion workers disabled (TAMARAW_EMBEDDED_WORKERS_ENABLED=0).")
+
     try:
         yield
     finally:
-        scheduler.shutdown(wait=True)
-        registry.close()
+        if scheduler is not None:
+            scheduler.shutdown(wait=True)
+        if registry is not None:
+            registry.close()
+        close_postgres_pools()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -247,7 +273,8 @@ app.add_middleware(
     allow_origins=cors_origins,
     allow_credentials=False,
     allow_methods=["POST", "GET", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Accept"],
+    expose_headers=["Retry-After"],
 )
 app.include_router(router, prefix="/api")
 

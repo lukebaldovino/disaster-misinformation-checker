@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
+from pathlib import Path
+from threading import Lock
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 import certifi
@@ -17,6 +20,11 @@ from ..models import DiscoveredDocument, DiscoveryResult
 class PhivolcsWovodatAdapter:
     source_name = "PHIVOLCS"
     DEFAULT_LISTING_URL = "https://wovodat.phivolcs.dost.gov.ph/bulletin/list-of-bulletin"
+    _INTERMEDIATE_PEM = (
+        Path(__file__).resolve().parents[1] / "certs" / "globalsign-r46-ov-tls-ca-2025.pem"
+    )
+    _BUNDLE_LOCK = Lock()
+    _CACHED_BUNDLE_PATH: str | None = None
 
     def __init__(
         self,
@@ -29,14 +37,34 @@ class PhivolcsWovodatAdapter:
         self.timeout = timeout
         self.verify = verify
 
+    @classmethod
+    def _default_ca_bundle(cls) -> str:
+        base_bundle = certifi.where()
+        if not cls._INTERMEDIATE_PEM.is_file():
+            return base_bundle
+        with cls._BUNDLE_LOCK:
+            if cls._CACHED_BUNDLE_PATH and Path(cls._CACHED_BUNDLE_PATH).is_file():
+                return cls._CACHED_BUNDLE_PATH
+            combined = (
+                Path(base_bundle).read_text(encoding="utf-8").rstrip()
+                + "\n"
+                + cls._INTERMEDIATE_PEM.read_text(encoding="utf-8").strip()
+                + "\n"
+            )
+            bundle_path = Path(tempfile.gettempdir()) / "tamaraw-wovodat-ca-bundle.pem"
+            bundle_path.write_text(combined, encoding="utf-8")
+            cls._CACHED_BUNDLE_PATH = str(bundle_path)
+            return cls._CACHED_BUNDLE_PATH
+
     def discover(self) -> DiscoveryResult:
         verify = self.verify
         if verify is None:
-            verify = certifi.where()
             if os.environ.get("TAMARAW_INSECURE_TLS") == "1":
                 verify = False
             elif os.environ.get("TAMARAW_CA_BUNDLE"):
                 verify = os.environ["TAMARAW_CA_BUNDLE"]
+            else:
+                verify = self._default_ca_bundle()
         try:
             response = requests.get(
                 self.listing_url,
@@ -90,7 +118,7 @@ class PhivolcsWovodatAdapter:
                 bulletin_id=bid,
                 bulletin_date=bulletin_date,
                 language=language,
-                verify=self.verify,
+                verify=verify,
                 temporal_scope="volcano_bulletin",
                 stream_key=f"PHIVOLCS:volcano:{route}",
             )

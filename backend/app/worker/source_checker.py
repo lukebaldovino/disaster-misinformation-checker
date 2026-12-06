@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import tempfile
 import uuid
 from dataclasses import replace
@@ -20,6 +21,8 @@ from backend.app.services.temporal import compute_valid_until, now_manila, parse
 
 from .adapters.base import SourceAdapter, fetch_source
 from .models import DiscoveredDocument, DiscoveryResult
+
+LOGGER = logging.getLogger("tamaraw.worker.source_checker")
 
 
 class SourceChecker:
@@ -56,25 +59,44 @@ class SourceChecker:
                 )
                 return {"run_id": run_id, "status": "failed", "discovered": 0, "processed": 0, "skipped": 0, "errors": errors}
             for document in result.documents:
+                agency = getattr(adapter, "source_name", source_id)
+                doc_id = stable_document_id(agency, document.source_key or document.source_url)
                 try:
                     outcome = self._process_document(
-                        document, agency=getattr(adapter, "source_name", source_id), dry_run=dry_run
+                        document, agency=agency, dry_run=dry_run
                     )
                     if outcome == "processed":
                         processed += 1
                     else:
                         skipped += 1
                     self.registry.record_run_document(
-                        run_id, document.source_url, status=outcome,
-                        document_id=stable_document_id(source_id, document.source_url),
+                        run_id,
+                        document.source_url,
+                        status=outcome,
+                        document_id=doc_id,
                     )
                 except (OSError, RuntimeError, ValueError, requests.RequestException) as exc:
                     message = f"{document.source_url}: {exc}"
+                    LOGGER.warning("Document ingestion failed (%s): %s", doc_id, exc)
                     errors.append(message)
                     self.registry.record_run_document(
-                        run_id, document.source_url, status="failed", error_message=str(exc)
+                        run_id,
+                        document.source_url,
+                        status="failed",
+                        document_id=doc_id,
+                        error_message=str(exc),
                     )
             status = "failed" if errors and not processed and not skipped else "partial" if errors else "succeeded"
+            LOGGER.info(
+                "Source run finished: source=%s run_id=%s status=%s discovered=%s processed=%s skipped=%s errors=%s",
+                source_id,
+                run_id,
+                status,
+                len(result.documents),
+                processed,
+                skipped,
+                len(errors),
+            )
             self.registry.finish_run(
                 run_id, status=status, discovered=len(result.documents),
                 processed=processed, skipped=skipped, errors=errors,

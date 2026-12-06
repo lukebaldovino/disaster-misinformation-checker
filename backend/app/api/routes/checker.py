@@ -392,7 +392,11 @@ async def check_claim(request: ClaimRequest, http_request: Request = None):  # t
     try:
         return await _execute_claim_check(request.claim)
     except GeminiAssessmentError as exc:
-        logger.exception("Claim assessment failed")
+        logger.error(
+            "Claim assessment failed (%s, status=%s)",
+            type(exc).__name__,
+            exc.status_code,
+        )
         http_status = (
             status.HTTP_503_SERVICE_UNAVAILABLE
             if exc.status_code == 503
@@ -433,7 +437,11 @@ async def check_claim_stream(request: ClaimRequest, http_request: Request):
             else:
                 push(("result", outcome.model_dump(mode="json")))
         except GeminiAssessmentError as exc:
-            logger.exception("Claim assessment failed during SSE stream")
+            logger.error(
+                "Claim assessment failed during SSE stream (%s, status=%s)",
+                type(exc).__name__,
+                exc.status_code,
+            )
             push(
                 (
                     "error",
@@ -447,8 +455,11 @@ async def check_claim_stream(request: ClaimRequest, http_request: Request):
             )
         except asyncio.CancelledError:
             raise
-        except Exception:
-            logger.exception("Unexpected error during SSE claim check")
+        except Exception as exc:
+            logger.error(
+                "Unexpected error during SSE claim check (%s)",
+                type(exc).__name__,
+            )
             push(
                 (
                     "stage",

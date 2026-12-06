@@ -234,7 +234,11 @@ def _generate_with_retry(
                     time.sleep(sleep_seconds + jitter)
                 continue
 
-            logger.exception("Gemini API request failed: status=%s", code)
+            logger.error(
+                "Gemini API request failed (status=%s, error=%s)",
+                code,
+                type(exc).__name__,
+            )
             if code == 503 or isinstance(exc, errors.ServerError):
                 status_code = code if isinstance(code, int) else 503
                 raise GeminiAssessmentError(
@@ -265,14 +269,14 @@ def _generate_with_retry(
                     jitter = random.uniform(0.0, min(0.35, sleep_seconds * 0.25))
                     time.sleep(sleep_seconds + jitter)
                 continue
-            logger.exception("Gemini transport request failed")
+            logger.error("Gemini transport request failed (%s)", type(exc).__name__)
             raise GeminiAssessmentError(
                 "The AI verification service timed out or could not be reached.",
                 status_code=503,
                 retryable=True,
             ) from exc
         except Exception as exc:
-            logger.exception("Unexpected Gemini SDK failure (%s)", type(exc).__name__)
+            logger.error("Unexpected Gemini SDK failure (%s)", type(exc).__name__)
             raise GeminiAssessmentError(
                 "The AI verification service encountered an unexpected error.",
                 status_code=502,

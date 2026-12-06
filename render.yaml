@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: tama-raw-api
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: bash scripts/render-build.sh
+    startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: PYTHONPATH
+        value: "backend/app:."
+      - key: TAMARAW_EMBEDDING_BACKEND
+        value: "onnx"
+      - key: TAMARAW_ONNX_MODEL_DIR
+        value: "models/all-minilm-l6-v2-onnx"
+      - key: TAMARAW_ONNX_INTRA_OP_THREADS
+        value: "1"
+      - key: TAMARAW_EMBEDDED_WORKERS_ENABLED
+        value: "0"
+      - key: TAMARAW_TRUST_PROXY
+        value: "1"
+      - key: TAMARAW_MAX_CONCURRENT_CHECKS
+        value: "4"
+      - key: GEMINI_MODEL
+        value: "gemini-flash-lite-latest"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: TAMARAW_DATABASE_URL
+        sync: false
+      - key: TAMARAW_CORS_ORIGINS
+        sync: false

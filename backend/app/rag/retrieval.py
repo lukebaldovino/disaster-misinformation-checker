@@ -23,8 +23,8 @@ except ImportError:
         classify_evidence_freshness,
     )
 
-from .embeddings import DEFAULT_MODEL_NAME, embed_chunks, get_embedding_model
-from .pdf_ingestion import ReportChunk
+from .chunk_models import ReportChunk
+from .embeddings import DEFAULT_MODEL_NAME, embed_chunks, embed_text
 from dotenv import load_dotenv 
 
 load_dotenv()
@@ -269,12 +269,7 @@ class PineconeRetriever:
         """Embed a claim and return its nearest report chunks."""
         if not text.strip():
             raise ValueError("text must not be empty")
-        embedding = get_embedding_model(model_name).encode(
-            [text],
-            convert_to_numpy=True,
-            normalize_embeddings=True,
-            show_progress_bar=False,
-        )[0].tolist()
+        embedding = embed_text(text, model_name=model_name, normalize_embeddings=True)
         return self.query(embedding, top_k=top_k, filter=filter)
 
     def query_current(

@@ -152,7 +152,7 @@ export async function checkClaim(claim) {
     });
   } catch {
     throw new ApiError(
-      'Unable to reach the checker. Make sure the FastAPI server is running.',
+      'Unable to reach the verification service. Please try again in a moment.',
     );
   }
 
@@ -221,7 +221,7 @@ export async function checkClaimStream(claim, { onStage, signal } = {}) {
       throw error;
     }
     throw new ApiError(
-      'Unable to reach the checker. Make sure the FastAPI server is running.',
+      'Unable to reach the verification service. Please try again in a moment.',
     );
   }
 
@@ -328,7 +328,7 @@ export async function fetchRecentChecks({
       throw error;
     }
     throw new ApiError(
-      'Unable to load recent checks. Make sure the FastAPI server is running.',
+      'Unable to load recent checks right now. Please try again in a moment.',
     );
   }
 
@@ -376,7 +376,7 @@ export async function fetchPublicCheck(publicId, { signal } = {}) {
       throw error;
     }
     throw new ApiError(
-      'Unable to load this verification result. Make sure the FastAPI server is running.',
+      'Unable to load this verification result right now. Please try again in a moment.',
     );
   }
 

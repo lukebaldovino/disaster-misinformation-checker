@@ -31,7 +31,8 @@ class TavilySearchTests(unittest.TestCase):
             ]
         }
 
-        evidence = search_live_web("A storm is approaching the Philippines")
+        fixed_now = datetime(2026, 11, 26, 10, 0, tzinfo=MANILA_TZ)
+        evidence = search_live_web("A storm is approaching the Philippines", now=fixed_now)
 
         self.assertEqual(len(evidence), 1)
         item = evidence[0]
