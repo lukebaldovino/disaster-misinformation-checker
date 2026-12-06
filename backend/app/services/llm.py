@@ -48,7 +48,7 @@ from services.temporal import (
 load_dotenv()
 logger = logging.getLogger(__name__)
 
-DEFAULT_GEMINI_MODEL = "gemini-flash-lite-latest"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GEMINI_MAX_ATTEMPTS = 3
 DEFAULT_GEMINI_RETRY_DELAY_SECONDS = 1.5
 DEFAULT_GEMINI_TIMEOUT_MS = 25000
