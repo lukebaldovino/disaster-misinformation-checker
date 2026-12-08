@@ -2,8 +2,8 @@ name: Ingest PAGASA Daily Forecast
 
 on:
   schedule:
-    # 20:30 UTC == 04:30 Asia/Manila (UTC+8, no DST)
-    - cron: "30 20 * * *"
+    # 20:23 UTC == 04:23 Asia/Manila (UTC+8, no DST; off-peak minute)
+    - cron: "23 20 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -53,19 +53,41 @@ jobs:
         uses: actions/cache@v4
         with:
           path: models/all-minilm-l6-v2-onnx
-          key: onnx-all-minilm-l6-v2-v1
+          key: onnx-all-minilm-l6-v2-${{ hashFiles('scripts/download_onnx_model.py') }}
+          restore-keys: |
+            onnx-all-minilm-l6-v2-
 
       - name: Ensure ONNX model is downloaded
         run: python scripts/download_onnx_model.py
 
+      - name: Verify worker configuration
+        env:
+          IS_DRY_RUN: ${{ inputs.dry_run == true && '1' || '0' }}
+        run: |
+          case "${TAMARAW_DATABASE_URL:-}" in
+            postgres://*|postgresql://*) ;;
+            *)
+              echo "Error: TAMARAW_DATABASE_URL must be set to a valid PostgreSQL DSN." >&2
+              exit 1
+              ;;
+          esac
+          if [ "${IS_DRY_RUN}" != "1" ] && [ -z "${PINECONE_API_KEY:-}" ]; then
+            echo "Error: PINECONE_API_KEY must be set for live ingestion." >&2
+            exit 1
+          fi
+
       - name: Run PAGASA ingestion worker (with retry)
         env:
-          DRY_RUN: ${{ inputs.dry_run == true && '--dry-run' || '' }}
+          IS_DRY_RUN: ${{ inputs.dry_run == true && '1' || '0' }}
         run: |
           set -euo pipefail
+          args=(--source PAGASA)
+          if [ "${IS_DRY_RUN}" = "1" ]; then
+            args+=(--dry-run)
+          fi
           for attempt in 1 2 3; do
             echo "PAGASA worker attempt ${attempt}/3"
-            if python -m backend.app.worker.worker --source PAGASA ${DRY_RUN}; then
+            if python -m backend.app.worker.worker "${args[@]}"; then
               exit 0
             fi
             if [ "${attempt}" -lt 3 ]; then

@@ -4,9 +4,14 @@ on:
   push:
     branches: ["main", "master"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   unit-tests:
@@ -24,7 +29,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-          cache-dependency-path: "requirements-worker.txt"
+          cache-dependency-path: |
+            requirements-render.txt
+            requirements-worker.txt
 
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements-render.txt -r requirements-worker.txt "apscheduler>=3.11.0"
@@ -45,6 +52,7 @@ jobs:
             backend/app/services/test_security_hardening.py \
             backend/app/services/test_consistency.py \
             backend/app/api/routes/test_checker.py \
+            backend/app/api/routes/test_render_startup.py \
             backend/app/document_management/test_registry.py \
             backend/app/rag/test_onnx_embeddings.py \
             backend/app/rag/test_cleanup_migration.py \
