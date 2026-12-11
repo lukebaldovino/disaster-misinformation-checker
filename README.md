@@ -749,17 +749,14 @@ The following protections are implemented in the repository:
 
 ## Screenshots and Demonstration
 
-> [!NOTE]
-> UI screenshots have not yet been captured in this repository. Add screenshots under a folder such as `docs/screenshots/` and update the links below once available.
-
 | View | Placeholder |
 |---|---|
-| **Homepage & Claim Submission** | `![Homepage and Claim Submission](docs/screenshots/homepage.png)` *(Placeholder — add screenshot of the `#check` hero and claim input form)* |
-| **Live Verification Progress Modal** | `![Verification Progress](docs/screenshots/loading-stages.png)` *(Placeholder — add screenshot of the 4-stage SSE verification overlay)* |
-| **Verification Results & Explanation** | `![Verification Results](docs/screenshots/verification-result.png)` *(Placeholder — add screenshot of the verdict banner, evidence strength meter, and comparison card)* |
-| **Evidence & Source Citations** | `![Evidence and Sources](docs/screenshots/evidence-sources.png)` *(Placeholder — add screenshot of classified Official/News/Context source cards)* |
-| **Latest Checks Feed** | `![Latest Checks](docs/screenshots/latest-checks.png)` *(Placeholder — add screenshot of `#latest` search, verdict filter chips, and hazard thumbnails)* |
-| **Disaster Preparedness & Checklist** | `![Disaster Preparedness Checklist](docs/screenshots/preparedness-checklist.png)` *(Placeholder — add screenshot of `#disaster` hazard tabs and interactive go-bag checklist)* |
+| **Homepage & Claim Submission** | ![Homepage and Claim Submission](docs/screenshots/homepage.png)  |
+| **Live Verification Progress Modal** | ![Verification Progress](docs/screenshots/loading_screen.png)  |
+| **Verification Results & Explanation** | ![Verification Results](docs/screenshots/verdict.png)  |
+| **Evidence & Source Citations** | ![Evidence and Sources](docs/screenshots/sources.png)  |
+| **Latest Checks Feed** | ![Latest Checks](docs/screenshots/latest_checks.png)  |
+| **Disaster Preparedness & Checklist** | ![Disaster Preparedness Checklist](docs/screenshots/checklist.png)  |
 
 ---
 
