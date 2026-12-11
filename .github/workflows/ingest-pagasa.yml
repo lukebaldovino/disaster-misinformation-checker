@@ -4,6 +4,7 @@ on:
   schedule:
     # 20:23 UTC == 04:23 Asia/Manila (UTC+8, no DST; off-peak minute)
     - cron: "23 20 * * *"
+      timezone: 'Asia/Manila'
   workflow_dispatch:
     inputs:
       dry_run:

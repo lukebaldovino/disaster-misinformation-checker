@@ -4,6 +4,7 @@ on:
   schedule:
     # 17:41 UTC == 01:41 Asia/Manila (UTC+8, no DST; off-peak minute)
     - cron: "41 17 * * *"
+      timezone: 'Asia/Manila'
   workflow_dispatch:
 
 permissions:
