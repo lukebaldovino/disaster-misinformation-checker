@@ -10,6 +10,7 @@ from typing import Any, Sequence
 
 import numpy as np
 import onnxruntime as ort
+import tokenizers
 from tokenizers import Tokenizer
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
@@ -86,6 +87,26 @@ def l2_normalize(vectors: np.ndarray) -> np.ndarray:
     return vectors / np.clip(norms, a_min=1e-12, a_max=None)
 
 
+def _load_configured_tokenizer(tokenizer_path: Path, max_seq_length: int) -> Any:
+    """Load ``tokenizer.json`` and configure truncation/padding for tokenizers 0.x or 1.x."""
+    tokenizer = Tokenizer.from_file(str(tokenizer_path))
+    if hasattr(tokenizer, "compile"):
+        # tokenizers >= 1.0 separates editable Tokenizer config from CompiledTokenizer execution.
+        compiled = tokenizer.compile()
+        pad_id = compiled.token_to_id("[PAD]")
+        tokenizer.truncation = tokenizers.Truncation(max_length=max_seq_length)
+        tokenizer.padding = tokenizers.Padding(
+            pad_id=pad_id if pad_id is not None else 0,
+            pad_token="[PAD]",
+        )
+        return tokenizer.compile()
+
+    pad_id = tokenizer.token_to_id("[PAD]")
+    tokenizer.enable_truncation(max_length=max_seq_length)
+    tokenizer.enable_padding(pad_id=pad_id if pad_id is not None else 0, pad_token="[PAD]")
+    return tokenizer
+
+
 class OnnxEmbeddingModel:
     """Singleton-friendly ONNX Runtime encoder for all-MiniLM-L6-v2."""
 
@@ -102,11 +123,7 @@ class OnnxEmbeddingModel:
         self.max_seq_length = _load_max_seq_length(self.model_dir)
         self.pooling_mode = _load_pooling_mode(self.model_dir)
 
-        tokenizer = Tokenizer.from_file(str(tokenizer_path))
-        pad_id = tokenizer.token_to_id("[PAD]")
-        tokenizer.enable_truncation(max_length=self.max_seq_length)
-        tokenizer.enable_padding(pad_id=pad_id if pad_id is not None else 0, pad_token="[PAD]")
-        self.tokenizer = tokenizer
+        self.tokenizer = _load_configured_tokenizer(tokenizer_path, self.max_seq_length)
 
         session_options = ort.SessionOptions()
         session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL

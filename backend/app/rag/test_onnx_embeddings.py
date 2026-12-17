@@ -6,9 +6,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import tokenizers
 
 from backend.app.rag import embeddings
-from backend.app.rag.onnx_embeddings import l2_normalize, mean_pool, resolve_onnx_model_dir
+from backend.app.rag.onnx_embeddings import (
+    DEFAULT_ONNX_MODEL_DIR,
+    _load_configured_tokenizer,
+    l2_normalize,
+    mean_pool,
+    resolve_onnx_model_dir,
+)
 from backend.app.rag.pdf_ingestion import ReportChunk
 
 
@@ -73,6 +80,72 @@ class OnnxEmbeddingUnitTests(unittest.TestCase):
         self.assertEqual(len(single), 384)
         self.assertEqual(fake.calls[0], (["PAGASA Signal No. 2", "Flood alert"], 16, True))
         self.assertEqual(fake.calls[1], (["Earthquake update"], 1, True))
+
+    def test_load_configured_tokenizer_supports_tokenizers_v0_api(self) -> None:
+        calls: dict[str, object] = {}
+
+        class _FakeV0Tokenizer:
+            def token_to_id(self, token: str) -> int:
+                calls["token_lookup"] = token
+                return 7
+
+            def enable_truncation(self, *, max_length: int) -> None:
+                calls["max_length"] = max_length
+
+            def enable_padding(self, *, pad_id: int, pad_token: str) -> None:
+                calls["padding"] = (pad_id, pad_token)
+
+        fake_tok = _FakeV0Tokenizer()
+        with patch("backend.app.rag.onnx_embeddings.Tokenizer.from_file", return_value=fake_tok):
+            loaded = _load_configured_tokenizer(Path("tokenizer.json"), 256)
+
+        self.assertIs(loaded, fake_tok)
+        self.assertEqual(calls["token_lookup"], "[PAD]")
+        self.assertEqual(calls["max_length"], 256)
+        self.assertEqual(calls["padding"], (7, "[PAD]"))
+
+    def test_load_configured_tokenizer_supports_tokenizers_v1_compile_api(self) -> None:
+        compiled_instances: list[object] = []
+
+        class _FakeCompiledTokenizer:
+            def __init__(self, truncation, padding) -> None:
+                self.truncation = truncation
+                self.padding = padding
+
+            def token_to_id(self, token: str) -> int | None:
+                return None
+
+        class _FakeV1Tokenizer:
+            def __init__(self) -> None:
+                self.truncation = None
+                self.padding = None
+
+            def compile(self) -> _FakeCompiledTokenizer:
+                compiled = _FakeCompiledTokenizer(self.truncation, self.padding)
+                compiled_instances.append(compiled)
+                return compiled
+
+        fake_tok = _FakeV1Tokenizer()
+        with (
+            patch("backend.app.rag.onnx_embeddings.Tokenizer.from_file", return_value=fake_tok),
+            patch.object(tokenizers, "Truncation", side_effect=lambda **kw: ("trunc", kw), create=True),
+            patch.object(tokenizers, "Padding", side_effect=lambda **kw: ("pad", kw), create=True),
+        ):
+            compiled = _load_configured_tokenizer(Path("tokenizer.json"), 256)
+
+        self.assertEqual(len(compiled_instances), 2)
+        self.assertIs(compiled, compiled_instances[-1])
+        self.assertEqual(compiled.truncation, ("trunc", {"max_length": 256}))
+        self.assertEqual(compiled.padding, ("pad", {"pad_id": 0, "pad_token": "[PAD]"}))
+
+    def test_load_configured_tokenizer_with_local_model_if_present(self) -> None:
+        tokenizer_path = DEFAULT_ONNX_MODEL_DIR / "tokenizer.json"
+        if not tokenizer_path.is_file():
+            self.skipTest("Local ONNX tokenizer.json not downloaded")
+        tok = _load_configured_tokenizer(tokenizer_path, 256)
+        encoded = tok.encode_batch(["PAGASA weather bulletin", "Signal No. 2"])
+        self.assertEqual(len(encoded), 2)
+        self.assertEqual(len(encoded[0].ids), len(encoded[1].ids))
 
 
 if __name__ == "__main__":
